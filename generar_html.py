@@ -106,6 +106,12 @@ PAGE = r'''<!DOCTYPE html>
   .sim-hist th, .sim-hist td { padding:5px 12px; border-bottom:1px solid #eef0f4; text-align:left; }
   .sim-hist th { position:sticky; top:0; background:#fafbfc; color:var(--mute); font-weight:600; }
   .sim-hist td.num { font-family:ui-monospace, Consolas, monospace; font-variant-numeric:tabular-nums; }
+  .sim-hist tr[data-n] { cursor:pointer; }
+  .sim-hist tr[data-n]:hover td { background:#f4f6fa; }
+  .sim-hist tr.viewing td { background:var(--accbg); color:var(--acc); font-weight:600; }
+  .treebox { border:1px solid var(--line); border-radius:12px; padding:12px 16px 6px; background:#fafbfc; }
+  .treebox svg { display:block; max-width:760px; margin:0 auto; }
+  .tree-nav { display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:center; font-size:14px; margin-bottom:6px; }
   .views button { padding:8px 22px; border:0; border-radius:7px; background:transparent; color:var(--mute); font-weight:600; font-size:15px; }
   .views button:hover { color:var(--ink); }
   .views button[aria-selected=true] { background:var(--ink); color:#fff; }
@@ -207,6 +213,8 @@ PAGE = r'''<!DOCTYPE html>
       </div>
       <h3 class="sim-h3">Historial</h3>
       <div class="sim-hist" id="sim-hist"></div>
+      <h3 class="sim-h3">Cómo se formó la generación</h3>
+      <div class="treebox" id="sim-tree"></div>
     </section>
   </div>
 </main>
@@ -528,6 +536,90 @@ function rowChart(N, i, j) {
   return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Fila ${i} de la matriz P">${bars}</svg>` + table;
 }
 
+function sampleA(N, i) {
+  const pool = Array.from({length: 2 * N}, (_, k) => k < 2 * i);
+  for (let k = pool.length - 1; k > 0; k--) { const r = Math.floor(Math.random() * (k + 1)); [pool[k], pool[r]] = [pool[r], pool[k]]; }
+  return pool.slice(0, N).filter(Boolean).length;
+}
+function otraSeleccion(N, i, j) {
+  let k = j;
+  for (let t = 0; t < 40 && k === j; t++) k = sampleA(N, i);
+  return k;
+}
+
+function pill(cx, y, maxW, nA, na, r, opt = {}) {
+  const gap = Math.max(4, r * 0.55), step = 2 * r + gap, pad = Math.max(10, r + 4), n = nA + na;
+  const perRow = Math.max(1, Math.min(n, Math.floor((maxW - 2 * pad + gap) / step)));
+  const rows = Math.ceil(n / perRow);
+  const w = perRow * step - gap + 2 * pad, h = rows * step - gap + 2 * pad, x0 = cx - w / 2;
+  let c = "";
+  for (let k = 0; k < n; k++) {
+    const row = Math.floor(k / perRow), col = k % perRow;
+    c += `<circle cx="${(x0 + pad + r + col * step).toFixed(1)}" cy="${(y + pad + r + row * step).toFixed(1)}" r="${r}" fill="${k < nA ? COL.A : COL.a}"/>`;
+  }
+  const stroke = opt.hit ? `stroke="var(--acc)" stroke-width="3"` : `stroke="#9aa5b8" stroke-width="1.5"`;
+  const svg = `<g opacity="${opt.dim ? 0.6 : 1}"><rect x="${x0.toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(h / 2, 30).toFixed(1)}" fill="#fff" ${stroke}/>${c}</g>`;
+  return {svg, w, h};
+}
+
+function simTree() {
+  const el = $("sim-tree");
+  if (!SIM.hist.length) {
+    el.innerHTML = '<p class="mute" style="margin:8px 0">Pulsa Siguiente generación para ver cómo se forma cada generación.</p>';
+    return;
+  }
+  const ult = SIM.hist[0].n, n = SIM.view ?? ult, h = SIM.hist.find(r => r.n === n), N = SIM.N;
+  const W = 760, r = N <= 8 ? 13 : N <= 14 ? 10 : N <= 24 ? 7 : 5, mid = W / 2;
+  const txt = (x, y, t, extra = "") => `<text x="${x}" y="${y}" text-anchor="middle" ${extra}>${t}</text>`;
+  let y = 26, g = txt(mid, y, `Generación ${n - 1} — gen padre (estado ${h.i})`, 'font-size="18" font-weight="700" fill="#1d2330"');
+  y += 14;
+  const padre = pill(mid, y, W - 120, h.i, N - h.i, r);
+  g += padre.svg; y += padre.h;
+  g += `<line x1="${mid}" y1="${y + 6}" x2="${mid}" y2="${y + 44}" stroke="#5b6475" stroke-width="1.5" marker-end="url(#tf)"/>`
+     + `<text x="${mid + 16}" y="${y + 30}" font-size="14" fill="#1d2330">Duplicación: ${2 * h.i} genes A y ${2 * N - 2 * h.i} genes a</text>`;
+  y += 52;
+  const pool = pill(mid, y, W - 20, 2 * h.i, 2 * N - 2 * h.i, r);
+  g += pool.svg; y += pool.h;
+  const c1 = W / 4, c2 = 3 * W / 4, yb = y + 58;
+  g += `<path d="M${mid},${y + 6} V${yb - 18} M${c1},${yb + 6} V${yb - 18} H${c2} V${yb + 6}" fill="none" stroke="#5b6475" stroke-width="1.5"/>`
+     + `<text x="${mid + 14}" y="${y + 24}" font-size="14" fill="#1d2330">Selección aleatoria de N = ${N}</text>`;
+  y = yb + 14;
+  const h1 = pill(c1, y, W / 2 - 24, h.j, N - h.j, r, {hit: true});
+  const h2 = pill(c2, y, W / 2 - 24, h.alt, N - h.alt, r, {dim: true});
+  g += h1.svg + h2.svg;
+  y += Math.max(h1.h, h2.h) + 26;
+  g += txt(c1, y, `Hijo 1: Estado ${h.j}`, 'font-size="17" font-weight="700" fill="var(--acc)"')
+     + txt(c2, y, `Hijo 2: Estado ${h.alt}`, 'font-size="17" fill="#5b6475"');
+  y += 20;
+  g += txt(c1, y, `obtenido · P(${h.i}→${h.j}) = ${f4(h.p)}`, 'font-size="13" fill="#5b6475"')
+     + txt(c2, y, `otra selección posible · P(${h.i}→${h.alt}) = ${f4(h.pAlt)}`, 'font-size="13" fill="#5b6475"');
+  y += 14;
+  const svg = `<svg viewBox="0 0 ${W} ${y}" width="100%" role="img" aria-label="Árbol de la generación ${n}">`
+    + `<defs><marker id="tf" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1,1 L9,5 L1,9" fill="none" stroke="#5b6475" stroke-width="1.6"/></marker></defs>`
+    + g + "</svg>";
+  el.innerHTML = `<div class="tree-nav">`
+    + `<button class="btn ghost" data-nav="prev" ${n <= 1 ? "disabled" : ""}>◀ Anterior</button>`
+    + `<span>Generación <b>${n}</b> de ${ult}</span>`
+    + `<button class="btn ghost" data-nav="next" ${n >= ult ? "disabled" : ""}>Siguiente ▶</button>`
+    + `<button class="btn ghost" data-nav="last" ${n >= ult ? "disabled" : ""}>Última</button></div>`
+    + svg;
+}
+function treeNav(e) {
+  const b = e.target.closest("[data-nav]");
+  if (!b) return;
+  const ult = SIM.hist.length ? SIM.hist[0].n : 0, n = SIM.view ?? ult;
+  const m = b.dataset.nav === "prev" ? n - 1 : b.dataset.nav === "next" ? n + 1 : ult;
+  SIM.view = m >= ult ? null : Math.max(1, m);
+  simRender();
+}
+function histClick(e) {
+  const tr = e.target.closest("tr[data-n]");
+  if (!tr) return;
+  const ult = SIM.hist[0].n, n = +tr.dataset.n;
+  SIM.view = n >= ult ? null : n;
+  simRender();
+}
+
 function simRender() {
   const {N, i, gen} = SIM;
   $("sim-gen").textContent = `Generación ${gen}` + (SIM.paused ? " · en pausa" : "");
@@ -547,9 +639,10 @@ function simRender() {
   }
   $("sim-hist").innerHTML = SIM.hist.length
     ? '<table><thead><tr><th>Generación</th><th>Transición</th><th>P<sub>ij</sub></th></tr></thead><tbody>'
-      + SIM.hist.map(r => `<tr><td class="num">${r.n}</td><td class="num">${r.i} → ${r.j}</td><td class="num">${f4(r.p)}</td></tr>`).join("")
+      + SIM.hist.map(r => `<tr data-n="${r.n}" class="${r.n === (SIM.view ?? SIM.hist[0].n) ? "viewing" : ""}"><td class="num">${r.n}</td><td class="num">${r.i} → ${r.j}</td><td class="num">${f4(r.p)}</td></tr>`).join("")
       + "</tbody></table>"
     : '<p class="mute" style="margin:8px 12px">Todavía no hay generaciones. Pulsa Iniciar o Siguiente generación.</p>';
+  simTree();
   if (absorbed()) {
     $("sim-phase").innerHTML = SIM.i === N
       ? `<b class="fin">El gen A se fijó</b> en la generación ${gen}: estado absorbente ${T`i = N = ${N}`}.`
@@ -582,7 +675,7 @@ function simReset() {
   let i0 = parseInt($("sim-i").value, 10);
   i0 = Number.isNaN(i0) ? Math.floor(N / 2) : Math.max(0, Math.min(N, i0));
   $("sim-i").value = i0;
-  Object.assign(SIM, {N, i0, i: i0, gen: 0, hist: [], last: null});
+  Object.assign(SIM, {N, i0, i: i0, gen: 0, hist: [], last: null, view: null});
   SIM.parts = Array.from({length: N}, (_, k) => particle(k < i0 ? "A" : "a"));
   phase("Ajusta N y el número inicial de genes A, y pulsa Iniciar o Siguiente generación.");
   simRender();
@@ -608,7 +701,8 @@ async function generation(ep) {
   SIM.parts.forEach(p => p.sel = false);
   const j = SIM.parts.filter(p => p.type === "A").length, p = pij(N, i, j);
   SIM.gen++;
-  SIM.hist.unshift({n: SIM.gen, i, j, p});
+  const alt = otraSeleccion(N, i, j);
+  SIM.hist.unshift({n: SIM.gen, i, j, p, alt, pAlt: pij(N, i, alt)});
   SIM.last = {i, j, p};
   SIM.i = j;
   if (!absorbed()) phase(`3. Nueva generación: quedan ${T`j = ${j}`} genes A, con probabilidad ${T`P_{${i},${j}} = ${f4(p)}`}.`);
@@ -656,6 +750,8 @@ function simInit() {
   $("sim-pause").onclick = simPause;
   $("sim-step").onclick = simStep;
   $("sim-reset").onclick = simReset;
+  $("sim-tree").addEventListener("click", treeNav);
+  $("sim-hist").addEventListener("click", histClick);
   $("sim-n").addEventListener("change", simReset);
   $("sim-i").addEventListener("change", simReset);
   $("sim-speed").addEventListener("input", e => { SIM.speed = +e.target.value; $("sim-speed-val").textContent = "×" + SIM.speed; });
