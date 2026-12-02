@@ -22,6 +22,38 @@
 
   .views { display:inline-flex; gap:4px; margin-top:18px; padding:4px; background:var(--card); border:1px solid var(--line); border-radius:10px; }
   #view-sim { margin-top:14px; }
+  .sim-ctrl { display:flex; flex-wrap:wrap; gap:10px 18px; align-items:center; margin:0 0 16px; font-size:14px; }
+  .sim-ctrl label { font-weight:600; display:flex; align-items:center; gap:6px; }
+  .sim-ctrl input[type=range] { width:110px; }
+  .btn { padding:6px 14px; border:1px solid var(--acc); border-radius:6px; background:var(--acc); color:#fff; font-size:14px; }
+  .btn.ghost { background:var(--card); color:var(--acc); border-color:var(--line); }
+  .btn:disabled { opacity:.45; cursor:default; }
+  .sim-grid { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr); gap:18px; }
+  @media (max-width:860px) { .sim-grid { grid-template-columns:1fr; } }
+  .genbox { position:relative; height:360px; border:1px solid var(--line); border-radius:12px; overflow:hidden;
+            background:radial-gradient(circle at 50% 40%, #ffffff 0%, #f3f6fb 100%); }
+  .genbox canvas { display:block; width:100%; height:100%; }
+  .gen-badge { position:absolute; top:10px; left:12px; background:rgba(29,35,48,.82); color:#fff; font-size:13px; font-weight:600; padding:3px 10px; border-radius:999px; }
+  .gen-legend { display:flex; flex-wrap:wrap; gap:6px 18px; margin-top:10px; font-size:14px; }
+  .gen-legend i { display:inline-block; width:12px; height:12px; border-radius:50%; vertical-align:-1px; margin-right:6px; }
+  .sim-phase { margin:8px 0 0; font-size:14px; color:var(--mute); min-height:21px; }
+  .sim-phase b.fin { color:var(--ok); }
+  .probcard { border:1px solid var(--line); border-radius:12px; padding:14px 16px; background:#fafbfc; }
+  .probcard h3 { margin:0 0 10px; font-size:15px; }
+  .probcard .formula { font-size:1.05em; margin:4px 0 12px; overflow-x:auto; }
+  .probcard .cap { font-size:13px; color:var(--mute); margin:0 0 6px; }
+  .probtab { max-height:230px; overflow:auto; margin-top:10px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  .probtab table { width:100%; border-collapse:collapse; font-size:13px; }
+  .probtab th, .probtab td { padding:3px 10px; border-bottom:1px solid #eef0f4; text-align:right; white-space:nowrap; }
+  .probtab th { position:sticky; top:0; background:#fafbfc; color:var(--mute); font-weight:600; }
+  .probtab td.num { font-family:ui-monospace, Consolas, monospace; font-variant-numeric:tabular-nums; }
+  .probtab tr.hit td { background:var(--accbg); color:var(--acc); font-weight:700; }
+  .sim-h3 { font-size:15px; margin:20px 0 8px; }
+  .sim-hist { max-height:220px; overflow:auto; border:1px solid var(--line); border-radius:8px; }
+  .sim-hist table { width:100%; border-collapse:collapse; font-size:14px; }
+  .sim-hist th, .sim-hist td { padding:5px 12px; border-bottom:1px solid #eef0f4; text-align:left; }
+  .sim-hist th { position:sticky; top:0; background:#fafbfc; color:var(--mute); font-weight:600; }
+  .sim-hist td.num { font-family:ui-monospace, Consolas, monospace; font-variant-numeric:tabular-nums; }
   .views button { padding:8px 22px; border:0; border-radius:7px; background:transparent; color:var(--mute); font-weight:600; font-size:15px; }
   .views button:hover { color:var(--ink); }
   .views button[aria-selected=true] { background:var(--ink); color:#fff; }
@@ -80,7 +112,7 @@
       <h1>RESULTADOS ALGORITMO</h1>
       <p class="sub" id="formula"></p>
     </div>
-    <div class="ctrl">
+    <div class="ctrl" id="ctrl-alg">
       <label for="n">N =</label>
       <input id="n" type="number" min="2" max="40" value="4">
       <button id="run" disabled>Calcular</button>
@@ -97,8 +129,32 @@
 
   <div id="view-sim" hidden>
     <section class="panel">
-      <h2>Simulación</h2>
-      <p class="mute">Esta sección está en preparación.</p>
+      <h2>Simulación de generaciones</h2>
+      <div class="sim-ctrl">
+        <label>N = <input id="sim-n" type="number" min="2" max="40" value="10"></label>
+        <label>i inicial = <input id="sim-i" type="number" min="0" max="10" value="5"></label>
+        <label class="speed">Velocidad <input id="sim-speed" type="range" min="0.25" max="4" step="0.25" value="1"> <span id="sim-speed-val">×1</span></label>
+        <button id="sim-play" class="btn">Iniciar</button>
+        <button id="sim-pause" class="btn ghost" disabled>Pausar</button>
+        <button id="sim-step" class="btn ghost">Siguiente generación</button>
+        <button id="sim-reset" class="btn ghost">Reiniciar</button>
+      </div>
+      <div class="sim-grid">
+        <div>
+          <div class="genbox">
+            <canvas id="sim-canvas"></canvas>
+            <div class="gen-badge" id="sim-gen">Generación 0</div>
+          </div>
+          <div class="gen-legend" id="sim-legend"></div>
+          <p class="sim-phase" id="sim-phase"></p>
+        </div>
+        <div class="probcard">
+          <h3>Probabilidad de transición</h3>
+          <div id="sim-prob"></div>
+        </div>
+      </div>
+      <h3 class="sim-h3">Historial</h3>
+      <div class="sim-hist" id="sim-hist"></div>
     </section>
   </div>
 </main>
@@ -713,6 +769,230 @@ function show(id) {
   if (view === "alg") history.replaceState(null, "", "#" + id);
 }
 
+const COL = {A: "#e4572e", a: "#17a398"};
+const SIM = {N: 10, i0: 5, i: 5, gen: 0, playing: false, paused: false, working: false, pending: 0,
+             speed: 1, parts: [], hist: [], last: null, epoch: 0, ready: false};
+let cv, ctx, W = 0, H = 0;
+
+function binom(n, k) {
+  if (k < 0 || k > n) return 0n;
+  k = Math.min(k, n - k);
+  let r = 1n;
+  for (let t = 1; t <= k; t++) r = r * BigInt(n - k + t) / BigInt(t);
+  return r;
+}
+const pij = (N, i, j) => Number(binom(2 * i, j) * binom(2 * N - 2 * i, N - j)) / Number(binom(2 * N, N));
+const absorbed = () => SIM.i === 0 || SIM.i === SIM.N;
+const dur = ms => SIM.pending > 1 ? 0 : ms / SIM.speed;
+
+let simT = 0, lastTick = 0;
+const tweens = new Set();
+function anim(ms, fn) {
+  if (ms <= 0) { fn(1); return Promise.resolve(); }
+  return new Promise(res => tweens.add({t0: simT, ms, fn, res}));
+}
+
+function radius() { return Math.max(3, Math.min(15, Math.sqrt(W * H / (2 * SIM.N)) * 0.2)); }
+function particle(type, x, y) {
+  const R = radius(), a = Math.random() * 2 * Math.PI, v = 0.8 + Math.random() * 0.8;
+  return {type, x: x ?? R + Math.random() * (W - 2 * R), y: y ?? R + 30 + Math.random() * (H - 2 * R - 30),
+          vx: Math.cos(a) * v, vy: Math.sin(a) * v, s: 1, alpha: 1, sel: false};
+}
+function simSize() {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  if (!r.width) return;
+  W = r.width; H = r.height;
+  cv.width = W * dpr; cv.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+function tick() {
+  const now = performance.now(), dt = Math.min(100, now - (lastTick || now));
+  lastTick = now;
+  if (!W) simSize();
+  const R = radius();
+  if (!SIM.paused) {
+    simT += dt;
+    for (const p of SIM.parts) {
+      p.x += p.vx * dt * 0.06; p.y += p.vy * dt * 0.06;
+      if (p.x < R) { p.x = R; p.vx = Math.abs(p.vx); }
+      if (p.x > W - R) { p.x = W - R; p.vx = -Math.abs(p.vx); }
+      if (p.y < R) { p.y = R; p.vy = Math.abs(p.vy); }
+      if (p.y > H - R) { p.y = H - R; p.vy = -Math.abs(p.vy); }
+    }
+    for (const tw of [...tweens]) {
+      const k = Math.min(1, (simT - tw.t0) / tw.ms);
+      tw.fn(k);
+      if (k >= 1) { tweens.delete(tw); tw.res(); }
+    }
+  }
+  ctx.clearRect(0, 0, W, H);
+  for (const p of SIM.parts) {
+    ctx.globalAlpha = p.alpha;
+    ctx.beginPath(); ctx.arc(p.x, p.y, R * p.s, 0, 2 * Math.PI);
+    ctx.fillStyle = COL[p.type]; ctx.fill();
+    if (p.sel) { ctx.lineWidth = 2.5; ctx.strokeStyle = "#1d2330"; ctx.stroke(); }
+    if (R >= 9 && p.s > 0.6) {
+      ctx.fillStyle = "#fff"; ctx.font = `600 ${Math.round(R * 0.95)}px system-ui, sans-serif`;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(p.type, p.x, p.y + 0.5);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+function loop() { tick(); requestAnimationFrame(loop); }
+
+function rowChart(N, i, j) {
+  const row = Array.from({length: N + 1}, (_, k) => pij(N, i, k));
+  const mx = Math.max(...row), w = 340, h = 170, pb = 22, pt = 30, bw = w / (N + 1);
+  const vals = N <= 8;
+  let bars = "";
+  row.forEach((p, k) => {
+    const bh = (h - pb - pt) * p / mx, x = k * bw, y = h - pb - bh, hit = k === j, cx = (x + bw / 2).toFixed(1);
+    bars += `<rect x="${(x + bw * 0.12).toFixed(1)}" y="${y.toFixed(1)}" width="${(bw * 0.76).toFixed(1)}" height="${Math.max(0, bh).toFixed(1)}" rx="2" fill="${hit ? "var(--acc)" : "#c9d1e0"}"><title>P(${i}→${k}) = ${f4(p)}</title></rect>`;
+    if (N <= 20 || k % 5 === 0) bars += `<text x="${cx}" y="${h - 6}" text-anchor="middle" font-size="10" fill="#5b6475">${k}</text>`;
+    if (vals || hit) bars += `<text x="${cx}" y="${(y - 4).toFixed(1)}" text-anchor="middle" font-size="${hit ? 10.5 : 9}" font-weight="${hit ? 700 : 400}" fill="${hit ? "var(--acc)" : "#5b6475"}">${f4(p)}</text>`;
+  });
+  const table = '<div class="probtab"><table><thead><tr><th>j</th><th>P<sub>' + i + ',j</sub></th><th>fórmula</th></tr></thead><tbody>'
+    + row.map((p, k) => `<tr class="${k === j ? "hit" : ""}"><td class="num">${k}</td><td class="num">${p > 0 && p < 5e-5 ? p.toExponential(2) : f4(p)}</td><td class="num">${binom(2 * i, k) * binom(2 * N - 2 * i, N - k)} / ${binom(2 * N, N)}</td></tr>`).join("")
+    + "</tbody></table></div>";
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Fila ${i} de la matriz P">${bars}</svg>` + table;
+}
+
+function simRender() {
+  const {N, i, gen} = SIM;
+  $("sim-gen").textContent = `Generación ${gen}` + (SIM.paused ? " · en pausa" : "");
+  simLegend();
+  const L = SIM.last;
+  if (L) {
+    const a = binom(2 * L.i, L.j), b = binom(2 * N - 2 * L.i, N - L.j), den = binom(2 * N, N);
+    $("sim-prob").innerHTML =
+      `<div class="formula">${T`P_{${L.i},${L.j}} = \dfrac{\binom{${2 * L.i}}{${L.j}}\binom{${2 * N - 2 * L.i}}{${N - L.j}}}{\binom{${2 * N}}{${N}}} = \dfrac{${a}\cdot ${b}}{${den}} = \mathbf{${f4(L.p)}}`}</div>`
+      + `<p class="cap">${M`Fila $i = ${L.i}$ de $P$: probabilidad de pasar a cada estado $j$. En azul, el estado obtenido $j = ${L.j}$.`}</p>`
+      + rowChart(N, L.i, L.j);
+  } else {
+    $("sim-prob").innerHTML =
+      `<div class="formula">${T`P_{${i},j} = \dfrac{\binom{${2 * i}}{j}\binom{${2 * N - 2 * i}}{${N} - j}}{\binom{${2 * N}}{${N}}}`}</div>`
+      + `<p class="cap">${M`Probabilidades para la próxima generación desde $i = ${i}$, para cada estado $j$.`}</p>`
+      + rowChart(N, i, -1);
+  }
+  $("sim-hist").innerHTML = SIM.hist.length
+    ? '<table><thead><tr><th>Generación</th><th>Transición</th><th>P<sub>ij</sub></th></tr></thead><tbody>'
+      + SIM.hist.map(r => `<tr><td class="num">${r.n}</td><td class="num">${r.i} → ${r.j}</td><td class="num">${f4(r.p)}</td></tr>`).join("")
+      + "</tbody></table>"
+    : '<p class="mute" style="margin:8px 12px">Todavía no hay generaciones. Pulsa Iniciar o Siguiente generación.</p>';
+  if (absorbed()) {
+    $("sim-phase").innerHTML = SIM.i === N
+      ? `<b class="fin">El gen A se fijó</b> en la generación ${gen}: estado absorbente ${T`i = N = ${N}`}.`
+      : `<b class="fin">El gen A se extinguió</b> en la generación ${gen}: estado absorbente ${T`i = 0`}.`;
+  }
+  simButtons();
+}
+function simButtons() {
+  const fin = absorbed();
+  $("sim-play").textContent = SIM.paused ? "Continuar" : "Iniciar";
+  $("sim-play").disabled = fin || (SIM.playing && !SIM.paused);
+  $("sim-pause").disabled = fin || SIM.paused || !SIM.working;
+  $("sim-step").disabled = fin;
+  $("sim-gen").textContent = `Generación ${SIM.gen}` + (SIM.paused ? " · en pausa" : "");
+}
+const phase = html => { $("sim-phase").innerHTML = html; };
+function simLegend() {
+  const {N, i} = SIM;
+  $("sim-legend").innerHTML =
+      `<span><i style="background:${COL.A}"></i>Gen A: ${T`i = ${i}`}</span>`
+    + `<span><i style="background:${COL.a}"></i>Gen a: ${T`N - i = ${N - i}`}</span>`;
+}
+
+function simReset() {
+  SIM.epoch++;
+  Object.assign(SIM, {playing: false, paused: false, working: false, pending: 0});
+  tweens.clear();
+  const N = Math.max(2, Math.min(40, parseInt($("sim-n").value, 10) || 10));
+  $("sim-n").value = N; $("sim-i").max = N;
+  let i0 = parseInt($("sim-i").value, 10);
+  i0 = Number.isNaN(i0) ? Math.floor(N / 2) : Math.max(0, Math.min(N, i0));
+  $("sim-i").value = i0;
+  Object.assign(SIM, {N, i0, i: i0, gen: 0, hist: [], last: null});
+  SIM.parts = Array.from({length: N}, (_, k) => particle(k < i0 ? "A" : "a"));
+  phase("Ajusta N y el número inicial de genes A, y pulsa Iniciar o Siguiente generación.");
+  simRender();
+}
+
+async function generation(ep) {
+  const {N, i} = SIM;
+  phase(`1. Replicación: cada gen se copia → ${T`2i = ${2 * i}`} genes A y ${T`2N - 2i = ${2 * N - 2 * i}`} genes a.`);
+  const clones = SIM.parts.map(p => { const c = particle(p.type, p.x, p.y); c.s = 0; return c; });
+  SIM.parts.push(...clones);
+  await anim(dur(700), k => clones.forEach(c => c.s = k));
+  if (ep !== SIM.epoch) return;
+  phase(`2. Selección: de las ${T`2N = ${2 * N}`} copias se eligen al azar ${T`N = ${N}`}; las demás desaparecen.`);
+  const order = SIM.parts.map((_, k) => k);
+  for (let k = order.length - 1; k > 0; k--) { const r = Math.floor(Math.random() * (k + 1)); [order[k], order[r]] = [order[r], order[k]]; }
+  const keep = new Set(order.slice(0, N));
+  SIM.parts.forEach((p, k) => p.sel = keep.has(k));
+  await anim(dur(600), () => {});
+  if (ep !== SIM.epoch) return;
+  await anim(dur(700), k => SIM.parts.forEach(p => { if (!p.sel) p.alpha = 1 - k; }));
+  if (ep !== SIM.epoch) return;
+  SIM.parts = SIM.parts.filter(p => p.sel);
+  SIM.parts.forEach(p => p.sel = false);
+  const j = SIM.parts.filter(p => p.type === "A").length, p = pij(N, i, j);
+  SIM.gen++;
+  SIM.hist.unshift({n: SIM.gen, i, j, p});
+  SIM.last = {i, j, p};
+  SIM.i = j;
+  if (!absorbed()) phase(`3. Nueva generación: quedan ${T`j = ${j}`} genes A, con probabilidad ${T`P_{${i},${j}} = ${f4(p)}`}.`);
+  simRender();
+}
+
+async function worker() {
+  if (SIM.working) return;
+  SIM.working = true; simButtons();
+  const ep = SIM.epoch;
+  while (ep === SIM.epoch && !absorbed() && (SIM.pending > 0 || SIM.playing)) {
+    await generation(ep);
+    if (ep !== SIM.epoch) return;
+    if (SIM.pending > 0) SIM.pending--;
+    if (SIM.playing && SIM.pending === 0 && !absorbed()) await anim(dur(450), () => {});
+  }
+  if (ep !== SIM.epoch) return;
+  Object.assign(SIM, {working: false, pending: 0});
+  if (absorbed()) SIM.playing = false;
+  simButtons();
+}
+function simPlay() {
+  if (absorbed()) return;
+  SIM.playing = true; SIM.paused = false;
+  simButtons(); worker();
+}
+function simPause() {
+  SIM.paused = true;
+  simButtons();
+}
+function simStep() {
+  if (absorbed()) return;
+  SIM.playing = false; SIM.paused = false;
+  SIM.pending++;
+  simButtons(); worker();
+}
+
+function simInit() {
+  if (SIM.ready) return;
+  SIM.ready = true;
+  cv = $("sim-canvas"); ctx = cv.getContext("2d");
+  simSize();
+  window.addEventListener("resize", simSize);
+  $("sim-play").onclick = simPlay;
+  $("sim-pause").onclick = simPause;
+  $("sim-step").onclick = simStep;
+  $("sim-reset").onclick = simReset;
+  $("sim-n").addEventListener("change", simReset);
+  $("sim-i").addEventListener("change", simReset);
+  $("sim-speed").addEventListener("input", e => { SIM.speed = +e.target.value; $("sim-speed-val").textContent = "×" + SIM.speed; });
+  simReset();
+  requestAnimationFrame(loop);
+  setInterval(() => { if (performance.now() - lastTick > 40) tick(); }, 25);
+}
+
 const VIEWS = [["alg", "Algoritmo"], ["sim", "Simulación"]];
 let view = "alg";
 function setView(v) {
@@ -721,6 +1001,8 @@ function setView(v) {
     `<button role="tab" data-view="${id}" aria-selected="${id === v}">${label}</button>`).join("");
   $("view-alg").hidden = v !== "alg";
   $("view-sim").hidden = v !== "sim";
+  $("ctrl-alg").hidden = v !== "alg";
+  if (v === "sim") simInit();
   history.replaceState(null, "", "#" + (v === "sim" ? "simulacion" : current));
 }
 $("views").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setView(b.dataset.view); });
