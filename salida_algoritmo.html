@@ -662,7 +662,6 @@ function graph(d) {
       <span><i style="background:#e3f4ea;border-color:#1d7a46"></i>recurrente positivo (clase cerrada)</span>
       <span><i style="background:#fdf1dc;border-color:#9a5b00"></i>transitorio (clase abierta)</span>
       <span>Arcos de arriba: hacia estados mayores · de abajo: hacia menores · grosor ∝ ${T`P_{ij}`}</span>
-      <span class="mute">${showLbl ? "" : "Etiquetas ocultas para N > 6: "}pasa el cursor por una flecha para ver su probabilidad</span>
     </div>`;
   return `<div class="scroll gwrap">${svg}</div>` + legend;
 }
