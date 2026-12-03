@@ -1,0 +1,1151 @@
+\documentclass[11pt,letterpaper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-noshorthands,es-nodecimaldot]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage[hidelinks]{hyperref}
+
+\newtheorem{definicion}{Definición}[section]
+\newtheorem{proposicion}{Proposición}[section]
+\newtheorem{problema}{Problema}[section]
+\theoremstyle{remark}
+\newtheorem*{solucion}{Solución}
+\newtheorem*{observacion}{Observación}
+
+% Recuadro "¿Qué es y por qué importa?" de cada propiedad
+\newtcolorbox{importancia}{
+  enhanced, breakable,
+  colback=blue!3!white, colframe=blue!45!black, boxrule=0.5pt, arc=2pt,
+  left=7pt, right=7pt, top=5pt, bottom=5pt,
+  title={¿Qué es y por qué importa?}, fonttitle=\bfseries\small,
+  colbacktitle=blue!45!black, coltitle=white
+}
+
+\definecolor{codefondo}{RGB}{246,248,250}
+\definecolor{codeverde}{RGB}{0,110,60}
+\definecolor{codeazul}{RGB}{30,60,160}
+\lstset{
+  language=Python,
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{codeazul}\bfseries,
+  commentstyle=\color{codeverde}\itshape,
+  stringstyle=\color{codeverde},
+  backgroundcolor=\color{codefondo},
+  frame=single, rulecolor=\color{black!20},
+  breaklines=true, showstringspaces=false,
+  numbers=left, numberstyle=\tiny\color{black!50},
+  xleftmargin=1.5em, framexleftmargin=1.5em,
+  literate={á}{{\'a}}1 {é}{{\'e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1 {ñ}{{\~n}}1
+}
+
+\newcommand{\Prob}{\mathbb{P}}
+\newcommand{\E}{\mathbb{E}}
+
+% ---------------------------------------------------------------------------
+\begin{document}
+
+\begin{center}
+  {\large Universidad Distrital Francisco José de Caldas}\\[2pt]
+  Facultad de Ingeniería\\[2pt]
+  Procesos Estocásticos (2026-2) --- Proyecto Final\\[2pt]
+  Prof.\ Diego Alberto Chitiva Huertas\\[14pt]
+
+  {\LARGE\bfseries La lotería de los genes:\\[4pt]
+  azar, deriva y fijación en una cadena de Markov absorbente}\\[14pt]
+
+  Johan Santiago Rincón Arévalo \quad Juan David Díaz Páez\\
+  Daniel Felipe Gómez Miranda \quad Tomás Cárdenas Benítez\\[8pt]
+  3 de diciembre de 2026
+\end{center}
+
+\begin{abstract}
+\noindent
+Se estudia una cadena de Markov finita y absorbente que modela la deriva genética:
+una población de $N$ genes de dos tipos ($A$ y $a$) se renueva duplicando cada gen y
+conservando al azar, sin reemplazo, $N$ de las $2N$ copias. Se demuestra que el
+número de genes $A$ es una martingala, que la probabilidad de que $A$ se fije
+partiendo de $i$ copias es exactamente $i/N$, que la absorción ocurre con
+probabilidad $1$, que los valores propios de la matriz de transición son
+$\lambda_k=2^k\binom Nk/\binom{2N}k$ y que la heterocigosidad decae con razón
+$(2N-2)/(2N-1)$. Se observa numéricamente que el tiempo medio de absorción desde
+$N/2$ crece como $4\ln2\cdot N$. Los casos $N=2$ y $N=4$ se resuelven en detalle con
+aritmética exacta, se implementa un programa en Python que calcula todas las
+cantidades pedidas y los resultados se contrastan con un simulador interactivo y con
+$100\,000$ simulaciones Monte Carlo por escenario.
+\end{abstract}
+
+% ---------------------------------------------------------------------------
+\section{Introducción}
+
+En una población pequeña los genes no se heredan en proporciones exactas: cada
+generación es una muestra aleatoria de la anterior, y el azar puede hacer desaparecer
+una variante aunque no tenga ninguna desventaja. A este fenómeno, la \emph{deriva
+genética}, se le atribuye buena parte de la pérdida de diversidad en poblaciones
+reducidas (Fisher, 1930; Wright, 1931; Ewens, 2004). Su formalización más natural es
+una cadena de Markov, pues la composición de la próxima generación depende solo de
+la composición actual.
+
+El tema de este trabajo es una versión sencilla de ese mecanismo, propuesta como
+``un segundo modelo en genética'' en el ejemplo~2.2.7 de Barbosa y Llinás (2013):
+cada gen se duplica y, de las $2N$ copias, se eligen $N$ \emph{sin} reemplazo. A
+diferencia del modelo clásico de Wright--Fisher, que elige con reemplazo (Karlin y
+Taylor, 1975), aquí la matriz de transición tiene una forma cerrada hipergeométrica.
+Se trata de un ejemplo valioso para un curso de procesos estocásticos porque reúne
+en una sola cadena casi todo el repertorio de la teoría: clases de comunicación,
+estados absorbentes y transitorios, periodicidad, distribuciones estacionarias no
+únicas, matriz fundamental y una martingala que permite resolver a mano lo que de
+otro modo exigiría invertir matrices.
+
+Los propósitos del proyecto son cuatro:
+\begin{enumerate}
+  \item presentar la teoría de cadenas de Markov necesaria y aplicarla al modelo, con
+        demostraciones e interpretación genética de cada resultado;
+  \item resolver en detalle ejemplos concretos ($N=2$ y $N=4$) con fracciones exactas;
+  \item implementar un algoritmo que calcule la matriz de transición, las clases, la
+        clasificación de estados, los periodos, la distribución de $X_n$, el límite
+        de $P^n$, las probabilidades y los tiempos medios de absorción, y
+  \item simular la cadena para contrastar la teoría con la experiencia.
+\end{enumerate}
+
+% ---------------------------------------------------------------------------
+\section{Marco teórico}
+
+Se siguen las presentaciones de Rincón (2012), Norris (1997), Karlin y Taylor (1975)
+y Kemeny y Snell (1960).
+
+\begin{definicion}[Cadena de Markov]
+Un proceso $(X_n)_{n\ge0}$ con espacio de estados finito $S$ es una \emph{cadena de
+Markov homogénea} con matriz de transición $P=(P_{ij})$ si
+\[
+\Prob(X_{n+1}=j\mid X_n=i,X_{n-1}=i_{n-1},\dots,X_0=i_0)=\Prob(X_{n+1}=j\mid X_n=i)=P_{ij}.
+\]
+La matriz $P$ es estocástica: $P_{ij}\ge0$ y cada fila suma $1$. Por las ecuaciones de
+Chapman--Kolmogorov, $\Prob(X_n=j\mid X_0=i)=(P^n)_{ij}$ y, si $\mu_0$ es la
+distribución inicial (vector fila), la distribución de $X_n$ es $\mu_n=\mu_0P^n$.
+\end{definicion}
+
+\begin{definicion}[Clases de comunicación]
+El estado $j$ es \emph{accesible} desde $i$ ($i\to j$) si $(P^n)_{ij}>0$ para algún
+$n\ge0$; $i$ y $j$ se \emph{comunican} si $i\to j$ y $j\to i$. La comunicación es una
+relación de equivalencia que parte $S$ en \emph{clases}. Una clase es \emph{cerrada}
+si ninguna transición sale de ella; en otro caso es \emph{abierta}. Un estado con
+$P_{ii}=1$ es \emph{absorbente}.
+\end{definicion}
+
+\begin{definicion}[Recurrencia y periodo]
+Sea $T_i=\min\{n\ge1:X_n=i\}$. La \emph{probabilidad de recurrencia} es
+$f_{ii}=\Prob(T_i<\infty\mid X_0=i)$; el estado es \emph{recurrente} si $f_{ii}=1$ y
+\emph{transitorio} si $f_{ii}<1$. Un recurrente es \emph{positivo} si su tiempo medio
+de recurrencia $m_i=\E(T_i\mid X_0=i)$ es finito, y \emph{nulo} en otro caso. El
+\emph{periodo} de $i$ es $d(i)=\operatorname{mcd}\{n\ge1:(P^n)_{ii}>0\}$; si $d(i)=1$
+el estado es \emph{aperiódico}.
+\end{definicion}
+
+En una cadena finita se cumple (Rincón, 2012): una clase es recurrente si y solo si es
+cerrada; todo estado recurrente es recurrente positivo, de modo que no existen
+recurrentes nulos; los transitorios tienen $m_i=\infty$ y la cadena los abandona para
+siempre con probabilidad $1$; y recurrencia, transitoriedad y periodo son
+propiedades de clase. En particular, si $P_{ii}>0$ entonces $d(i)=1$.
+
+\paragraph{Cadenas absorbentes.} Si se ordenan primero los estados transitorios y
+luego los absorbentes, la matriz toma la forma canónica
+\[
+P=\begin{pmatrix}Q&R\\0&I\end{pmatrix},\qquad F=(I-Q)^{-1}=\sum_{k\ge0}Q^k .
+\]
+$F_{ij}$ es el número esperado de visitas al transitorio $j$ partiendo de $i$
+(Kemeny y Snell, 1960), y de $F$ se obtienen:
+\begin{align}
+t &= F\mathbf 1, & t_i&=\E(\text{tiempo hasta la absorción}\mid X_0=i), \label{eq:t}\\
+B &= FR, & B_{ia}&=\Prob(\text{absorción en } a\mid X_0=i), \label{eq:B}\\
+f_{ii} &= 1-\frac{1}{F_{ii}}, & f_{ij}&=\frac{F_{ij}}{F_{jj}}\quad(i\neq j\text{ transitorios}), \label{eq:f}
+\end{align}
+donde $f_{ij}$ es la probabilidad de alcanzar alguna vez $j$ desde $i$. La varianza del
+tiempo de absorción es $(2F-I)t-t_{\mathrm{sq}}$, con $(t_{\mathrm{sq}})_i=t_i^2$.
+
+\begin{definicion}[Distribución estacionaria]
+Una distribución $\pi$ es \emph{estacionaria} si $\pi P=\pi$.
+\end{definicion}
+
+% ---------------------------------------------------------------------------
+\section{El modelo: deriva genética con muestreo hipergeométrico}
+
+\subsection{Definición y matriz de transición}
+
+Una población tiene $N$ genes, cada uno de tipo $A$ o de tipo $a$. El estado
+$X_n\in\{0,1,\dots,N\}$ es el número de genes $A$ en la generación $n$. El paso a la
+siguiente generación tiene dos fases:
+\begin{enumerate}
+  \item \textbf{Replicación:} cada gen se copia, de modo que hay $2i$ copias de $A$ y
+        $2N-2i$ copias de $a$.
+  \item \textbf{Selección:} de las $2N$ copias se eligen al azar $N$, sin reemplazo;
+        las demás desaparecen.
+\end{enumerate}
+El número de copias $A$ elegidas es hipergeométrico, de modo que
+\begin{equation}\label{eq:P}
+\boxed{\;P_{ij}=\Prob(X_{n+1}=j\mid X_n=i)=\frac{\binom{2i}{j}\binom{2N-2i}{N-j}}{\binom{2N}{N}},
+\qquad i,j=0,1,\dots,N.\;}
+\end{equation}
+Cada fila suma $1$ por la identidad de Vandermonde,
+$\sum_j\binom{2i}{j}\binom{2N-2i}{N-j}=\binom{2N}{N}$.
+
+\subsection{Soporte y simetría}
+
+\begin{importancia}
+El \emph{soporte} indica qué cambios son posibles en una sola generación, y la
+\emph{simetría} indica que los dos tipos de gen son intercambiables. En términos
+genéticos, el soporte dice cuánto puede variar la frecuencia de $A$ de una
+generación a otra: una población con $i$ genes $A$ nunca puede pasar a tener más de
+$2i$, porque no existen más copias de $A$ en el acervo. La simetría expresa que el
+modelo es \emph{neutral}: ningún tipo tiene ventaja, de modo que todo lo que se
+calcule para $A$ vale igual para $a$ y basta estudiar la mitad de los estados.
+\end{importancia}
+
+\begin{proposicion}\label{prop:soporte}
+(a) $P_{ij}>0$ si y solo si $\max(0,2i-N)\le j\le\min(N,2i)$.
+(b) $P_{ij}=P_{N-i,N-j}$ para todo $i,j$.
+\end{proposicion}
+\begin{proof}
+(a) $\binom{2i}{j}>0\iff j\le 2i$ y $\binom{2N-2i}{N-j}>0\iff N-j\le 2N-2i\iff j\ge 2i-N$.
+(b) Al cambiar $i$ por $N-i$ y $j$ por $N-j$, los dos factores del numerador
+de \eqref{eq:P} intercambian sus papeles: intercambiar los nombres de $A$ y $a$ no
+altera la dinámica.
+\end{proof}
+
+\subsection{Clases, clasificación y periodos}
+
+\begin{importancia}
+Las clases agrupan los estados entre los que la población puede ir y volver; la
+clasificación dice cuáles se visitan para siempre y cuáles solo un tiempo; el
+periodo indica si los regresos siguen un ritmo fijo. En el estudio genético, los
+estados $0$ y $N$ significan que la variante $A$ se \emph{extinguió} o se
+\emph{fijó}: una vez alcanzados, la población ya no cambia. Que los estados
+intermedios sean transitorios significa que la coexistencia de $A$ y $a$ es
+siempre temporal. La aperiodicidad indica que la composición no oscila de forma
+regular: el número de genes $A$ puede repetirse de una generación a la siguiente.
+\end{importancia}
+
+\begin{proposicion}\label{prop:clases}
+Para $N\ge2$:
+\begin{enumerate}[label=(\alph*)]
+  \item $0$ y $N$ son absorbentes;
+  \item $\{1,\dots,N-1\}$ es una clase abierta y sus estados son transitorios;
+  \item las clases son $\{0\}$, $\{1,\dots,N-1\}$ y $\{N\}$;
+  \item todos los estados tienen periodo $1$.
+\end{enumerate}
+\end{proposicion}
+\begin{proof}
+(a) Si $i=0$ el acervo solo tiene genes $a$, luego $P_{00}=1$; análogamente
+$P_{NN}=1$. (b) Para $1\le i\le N-1$, la Proposición~\ref{prop:soporte} da
+$P_{i,i+1}>0$ (pues $i+1\le2i$) y $P_{i,i-1}>0$ (pues $i-1\ge2i-N\iff i\le N-1$), así
+que $1\leftrightarrow2\leftrightarrow\cdots\leftrightarrow N-1$. La clase es abierta
+porque $P_{10}=\binom{2N-2}{N}/\binom{2N}{N}>0$, y por lo tanto transitoria.
+(c) Se sigue de (a) y (b). (d)
+$P_{ii}=\binom{2i}{i}\binom{2N-2i}{N-i}/\binom{2N}{N}>0$ para todo $i$.
+\end{proof}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}lllll@{}}
+\toprule
+Clase & Estados & Tipo & ¿Cerrada? & Tiempo medio de recurrencia\\
+\midrule
+$C_0$ & $\{0\}$ & recurrente positivo & sí & $m_0=1$\\
+$C_T$ & $\{1,\dots,N-1\}$ & transitorio & no (sale hacia $0$ o $N$) & $m_i=\infty$\\
+$C_N$ & $\{N\}$ & recurrente positivo & sí & $m_N=1$\\
+\bottomrule
+\end{tabular}
+\caption{Clases y clasificación de los estados del modelo.}
+\label{tab:clases}
+\end{table}
+
+\subsection{Media, varianza y martingala}
+
+\begin{importancia}
+La media indica hacia dónde tiende, en promedio, el número de genes $A$, y la
+varianza mide cuánto lo desvía el azar en cada generación. Genéticamente, que la
+media sea igual al estado actual (\emph{martingala}) significa que la deriva no
+favorece a ningún tipo: el número esperado de genes $A$ en la generación siguiente
+es el mismo que hay ahora. La varianza mide la intensidad de la deriva: es máxima
+cuando ambos tipos son igual de frecuentes y se anula solo cuando uno de ellos ha
+desaparecido. Este resultado es la base para calcular la probabilidad de fijación.
+\end{importancia}
+
+\begin{proposicion}\label{prop:mart}
+\[
+\E(X_{n+1}\mid X_n=i)=i,\qquad
+\operatorname{Var}(X_{n+1}\mid X_n=i)=\frac{i(N-i)}{2N-1}.
+\]
+\end{proposicion}
+\begin{proof}
+Condicionado a $X_n=i$, $X_{n+1}$ es hipergeométrica con $N$ extracciones de una urna
+de $2N$ bolas con $2i$ marcadas. Su media es $N\cdot\frac{2i}{2N}=i$ y su varianza
+es $N\cdot\frac{2i}{2N}\cdot\frac{2N-2i}{2N}\cdot\frac{2N-N}{2N-1}=\frac{i(N-i)}{2N-1}$.
+\end{proof}
+
+\begin{observacion}
+En Wright--Fisher la varianza es $i(N-i)/N$, mayor que $i(N-i)/(2N-1)$ para $N\ge2$:
+el muestreo sin reemplazo hace que la deriva sea más lenta.
+\end{observacion}
+
+\subsection{Pérdida de heterocigosidad y absorción segura}
+
+\begin{importancia}
+La función $h(x)=x(N-x)$ cuenta las parejas ``un gen $A$ y un gen $a$'' que pueden
+formarse en la población; es una medida de diversidad genética
+(\emph{heterocigosidad}) que vale cero justo en los estados absorbentes. Mirar la
+matriz $P$ no basta para saber si la cadena termina absorbida, porque desde un estado
+intermedio siempre se puede pasar a otro intermedio. Este resultado lo resuelve: en
+promedio, la diversidad se multiplica por $\lambda=(2N-2)/(2N-1)<1$ en cada
+generación, así que se agota. La lectura biológica es que, sin selección ni
+mutación, una población finita pierde su diversidad inevitablemente, a razón de una
+fracción $1/(2N-1)$ por generación; por eso las poblaciones pequeñas pierden
+variantes mucho más rápido que las grandes.
+\end{importancia}
+
+\begin{proposicion}\label{prop:het}
+Sea $h(x)=x(N-x)$, $\lambda=\frac{2N-2}{2N-1}=1-\frac1{2N-1}$ y $\tau$ el tiempo de
+absorción. Entonces
+\[
+\E\big(h(X_{n+1})\mid X_n=i\big)=\lambda\,h(i),\qquad
+\E\big(h(X_n)\big)=\lambda^n h(X_0),
+\]
+\[
+\frac{4\lambda^n h(X_0)}{N^2}\;\le\;\Prob(\tau>n)\;\le\;\frac{\lambda^n h(X_0)}{N-1}
+\xrightarrow[n\to\infty]{}0 .
+\]
+En particular, la absorción ocurre con probabilidad $1$ y la cola de $\tau$ decae
+geométricamente con razón $\lambda$.
+\end{proposicion}
+\begin{proof}
+Por la Proposición~\ref{prop:mart},
+$\E(h(X_{n+1})\mid X_n=i)=Ni-(\operatorname{Var}+i^2)=i(N-i)-\frac{i(N-i)}{2N-1}=\lambda h(i)$;
+al tomar esperanza e iterar se obtiene $\E h(X_n)=\lambda^nh(X_0)$. Como $h=0$ en
+$\{0,N\}$ y $N-1\le h(x)\le N^2/4$ si $1\le x\le N-1$, se tiene
+$(N-1)\Prob(\tau>n)\le\E h(X_n)\le\frac{N^2}{4}\Prob(\tau>n)$; la cota superior es la
+desigualdad de Markov.
+\end{proof}
+
+\subsection{Valores propios de la matriz de transición}
+
+\begin{importancia}
+Los valores propios de $P$ determinan a qué velocidad la distribución de $X_n$ se
+acerca a su límite: cada término de $P^n$ decae como $\lambda_k^n$. En el modelo
+genético, los dos valores propios iguales a $1$ corresponden a los dos destinos
+posibles de la población (extinción o fijación de $A$), y el siguiente, $\lambda_2$,
+es la tasa a la que se pierde la diversidad. Saber que la fórmula es exacta
+para todo $N$ permite predecir la duración de la deriva sin simular.
+\end{importancia}
+
+\begin{proposicion}\label{prop:eig}
+Los valores propios de $P$ son
+\[
+\lambda_k=\frac{2^k\binom Nk}{\binom{2N}k},\qquad k=0,1,\dots,N,
+\]
+con $\lambda_0=\lambda_1=1$ y $\lambda_2=\frac{2N-2}{2N-1}$, el mismo $\lambda$ de la
+Proposición~\ref{prop:het}.
+\end{proposicion}
+\begin{proof}
+Sea $x^{(k)}=x(x-1)\cdots(x-k+1)$. Para la hipergeométrica anterior,
+$\E(X_{n+1}^{(k)}\mid X_n=i)=N^{(k)}(2i)^{(k)}/(2N)^{(k)}$, y $(2i)^{(k)}$ es un
+polinomio en $i$ de grado $k$ con coeficiente principal $2^k$. Por lo tanto $P$,
+actuando sobre funciones $g:S\to\mathbb R$ mediante $g\mapsto Pg$, transforma
+polinomios de grado $k$ en polinomios de grado $k$. En la base
+$1,x^{(1)},\dots,x^{(N)}$ (que genera todas las funciones sobre $S$) su matriz es
+triangular con diagonal $2^kN^{(k)}/(2N)^{(k)}=2^k\binom Nk/\binom{2N}k$.
+\end{proof}
+
+\subsection{Probabilidad de fijación}
+
+\begin{importancia}
+La probabilidad de fijación es la probabilidad de que la variante $A$ termine
+ocupando toda la población. Es la pregunta central de la genética de poblaciones:
+el destino de una variante. El resultado indica que, sin selección, una variante
+con frecuencia inicial $i/N$ se fija con probabilidad exactamente $i/N$ y se pierde
+con probabilidad $1-i/N$. Por ejemplo, una mutación nueva que aparece en una sola
+copia se fija solo con probabilidad $1/N$: casi siempre desaparece por azar, aunque
+no sea perjudicial.
+\end{importancia}
+
+\begin{proposicion}\label{prop:fij}
+Para todo $i\in S$,
+\[
+\Prob_i(A\text{ se fija})=\frac iN,\qquad \Prob_i(A\text{ se extingue})=1-\frac iN .
+\]
+\end{proposicion}
+\begin{proof}
+Por la Proposición~\ref{prop:het}, $\tau<\infty$ casi seguramente, y
+$(X_{n\wedge\tau})$ es una martingala acotada entre $0$ y $N$. El teorema de parada
+opcional (Williams, 1991) da $\E(X_\tau)=X_0=i$. Como $X_\tau$ solo toma los valores
+$0$ y $N$, se tiene $N\cdot\Prob(X_\tau=N)=i$.
+Alternativamente, $h_i=\Prob_i(A\text{ se fija})$ es la única solución de $h=Ph$ con
+$h_0=0$, $h_N=1$ (la unicidad se debe a que $I-Q$ es invertible), y $h_i=i/N$ la
+satisface porque $\sum_jP_{ij}\,j/N=i/N$.
+\end{proof}
+
+\subsection{Distribuciones estacionarias y comportamiento límite}
+
+\begin{importancia}
+Una distribución estacionaria describe un equilibrio: una composición de la
+población cuya distribución ya no cambia con las generaciones. El límite de $P^n$
+indica qué ocurre a muy largo plazo. En el modelo genético, los únicos equilibrios
+son las poblaciones formadas por un solo tipo de gen (o mezclas de esas dos
+situaciones), y no existe un equilibrio en el que $A$ y $a$ coexistan. A largo
+plazo, la población estará fijada en $A$ con probabilidad $i/N$ o en $a$ con
+probabilidad $1-i/N$: el resultado final recuerda la composición inicial.
+\end{importancia}
+
+\begin{proposicion}\label{prop:lim}
+Las distribuciones estacionarias son exactamente
+$\pi_\alpha=\alpha\,\delta_0+(1-\alpha)\,\delta_N$, $\alpha\in[0,1]$; no hay unicidad.
+Además
+\[
+\lim_{n\to\infty}P^n(i,\cdot)=\Big(1-\frac iN\Big)\delta_0+\frac iN\,\delta_N .
+\]
+\end{proposicion}
+\begin{proof}
+Los estados transitorios no pueden cargar masa estacionaria, y $\delta_0$, $\delta_N$
+son estacionarias porque $0$ y $N$ son absorbentes. La cadena no es irreducible, así
+que $P^n$ no converge a una matriz de filas idénticas: como $Q^n\to0$, la fila $i$
+converge a la distribución de absorción, dada por la Proposición~\ref{prop:fij}.
+\end{proof}
+
+\subsection{Tiempo medio de absorción}
+
+\begin{importancia}
+El tiempo medio de absorción es el número esperado de generaciones hasta que la
+población pierde toda su diversidad, es decir, hasta que una de las dos variantes se
+fija. Mide la duración de la deriva genética: cuántas generaciones conviven $A$ y
+$a$. Que este tiempo crezca en proporción a $N$ cuantifica la idea de que las
+poblaciones grandes conservan la diversidad durante mucho más tiempo. El tiempo
+condicionado a la fijación responde a una pregunta biológica distinta: cuánto tarda
+una variante en conquistar la población, en los casos en que lo logra.
+\end{importancia}
+
+El vector $t=F\mathbf1$ es la solución de $(I-Q)t=\mathbf1$, es decir,
+$t_i=1+\sum_jQ_{ij}t_j$. Condicionando a que la absorción ocurra en $N$ (Kemeny y
+Snell, 1960), el tiempo medio es
+\begin{equation}\label{eq:tcond}
+t_i^{(N)}=\frac1{h_i}\sum_jF_{ij}\,h_j,\qquad h_j=\frac jN .
+\end{equation}
+
+\begin{observacion}[Comportamiento para $N$ grande]
+Por la Proposición~\ref{prop:mart}, la frecuencia $p=X_n/N$ cambia en cada generación
+con varianza $p(1-p)/(2N-1)$, como en un modelo de Wright--Fisher con $2N-1$ genes.
+La aproximación de difusión de ese modelo predice un tiempo medio de absorción
+$-2(2N-1)\,[p\ln p+(1-p)\ln(1-p)]$ (Ewens, 2004; Durrett, 2008), que para $p=\tfrac12$
+vale aproximadamente $4\ln2\cdot N\approx2.773\,N$. El cálculo exacto
+(Tabla~\ref{tab:N} y Figura~\ref{fig:tN}) es consistente con este valor. Se presenta
+como observación numérica y no como teorema demostrado aquí.
+\end{observacion}
+
+\subsection{Probabilidades de recurrencia y de alcanzabilidad}
+
+\begin{importancia}
+La probabilidad de recurrencia $f_{ii}$ es la probabilidad de que la población vuelva
+a tener exactamente $i$ genes $A$, y $f_{ij}$ la de que llegue a tener $j$. En el
+modelo genético indican qué composiciones intermedias llegarán a observarse antes de
+la fijación o la extinción. Que $f_{ii}<1$ en todo estado intermedio confirma que
+cada composición mixta puede perderse para siempre, y que los tiempos medios de
+regreso o de paso entre composiciones mixtas son infinitos: con probabilidad
+positiva la deriva termina antes de alcanzarlas.
+\end{importancia}
+
+Por \eqref{eq:f}, para los estados transitorios $f_{ii}=1-1/F_{ii}<1$, de modo que
+$m_i=\infty$, y $f_{ij}=F_{ij}/F_{jj}$. Para los absorbentes $f_{00}=f_{NN}=1$ y
+$m_0=m_N=1$. Los tiempos medios de transición entre estados transitorios son
+infinitos porque $f_{ij}<1$.
+
+% ---------------------------------------------------------------------------
+\section{Ejemplos resueltos}
+
+\subsection{Caso mínimo: \texorpdfstring{$N=2$}{N=2}}
+
+Hay tres estados, $0$, $1$ y $2$, y $\binom42=6$. La fila $1$ es
+$P_{1j}=\binom2j\binom2{2-j}/6$, es decir $(1,4,1)/6$:
+\[
+P=\begin{pmatrix}1&0&0\\[2pt]\tfrac16&\tfrac23&\tfrac16\\[2pt]0&0&1\end{pmatrix}.
+\]
+
+\begin{problema}
+Partiendo de un gen $A$ y uno $a$, ¿cuál es la distribución del número de
+generaciones hasta que uno de los tipos desaparece, y cuáles son su media y su
+varianza?
+\end{problema}
+\begin{solucion}
+El único transitorio es $1$, con $Q=(\tfrac23)$ y $R=(\tfrac16,\tfrac16)$. Desde el
+estado $1$ se sale con probabilidad $p=\tfrac13$ en cada generación, de forma
+independiente, así que $\tau$ es geométrica:
+$\Prob(\tau=n)=(\tfrac23)^{n-1}\tfrac13$, con $\E(\tau)=1/p=3$ y
+$\operatorname{Var}(\tau)=(1-p)/p^2=6$. Con la matriz fundamental:
+$F=(1-\tfrac23)^{-1}=3=t_1$. Además, desde $X_0=1$,
+\[
+\Prob(X_n=1)=\Big(\frac23\Big)^n,\qquad
+\Prob(X_n=0)=\Prob(X_n=2)=\frac12\Big(1-\Big(\frac23\Big)^n\Big).
+\]
+\end{solucion}
+
+\begin{problema}
+¿Con qué probabilidad se fija $A$, y con qué probabilidad la cadena regresa al
+estado $1$?
+\end{problema}
+\begin{solucion}
+$B=FR=3(\tfrac16,\tfrac16)=(\tfrac12,\tfrac12)$, que coincide con $i/N=\tfrac12$.
+Para regresar al estado $1$ hay que permanecer en él en el primer paso:
+$f_{11}=P_{11}=\tfrac23=1-1/F_{11}$; el estado es transitorio y $m_1=\infty$. Los
+valores propios son $1,1,\tfrac23$, y en efecto $\lambda_2=\frac{2N-2}{2N-1}=\tfrac23$.
+\end{solucion}
+
+\subsection{Caso \texorpdfstring{$N=4$}{N=4} (detallado)}
+
+\paragraph{Matriz de transición.} El denominador común es $\binom84=70$, y cada
+entrada de la fila $i$ tiene numerador $\binom{2i}j\binom{8-2i}{4-j}$:
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}c|ccccc@{}}
+\toprule
+$i\backslash j$ & 0 & 1 & 2 & 3 & 4\\
+\midrule
+0 & $1\cdot70$ & 0 & 0 & 0 & 0\\
+1 & $1\cdot15=15$ & $2\cdot20=40$ & $1\cdot15=15$ & 0 & 0\\
+2 & $1\cdot1=1$ & $4\cdot4=16$ & $6\cdot6=36$ & $4\cdot4=16$ & $1\cdot1=1$\\
+3 & 0 & 0 & 15 & 40 & 15\\
+4 & 0 & 0 & 0 & 0 & $1\cdot70$\\
+\bottomrule
+\end{tabular}
+\caption{Numeradores de $P$ para $N=4$ (denominador $70$).}
+\end{table}
+\[
+P=\frac1{70}\begin{pmatrix}
+70&0&0&0&0\\15&40&15&0&0\\1&16&36&16&1\\0&0&15&40&15\\0&0&0&0&70
+\end{pmatrix}
+\approx
+\begin{pmatrix}
+1&0&0&0&0\\
+0.2143&0.5714&0.2143&0&0\\
+0.0143&0.2286&0.5143&0.2286&0.0143\\
+0&0&0.2143&0.5714&0.2143\\
+0&0&0&0&1
+\end{pmatrix}.
+\]
+Cada fila suma $70/70=1$. Desde el estado $1$ no se puede llegar en un paso a $3$ ni
+a $4$, porque el acervo solo tiene $2$ genes $A$ (Proposición~\ref{prop:soporte}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.88\textwidth]{figuras/grafo_N4.png}
+  \caption{Grafo de transición para $N=4$, generado por el programa. Verde:
+  recurrentes positivos (clases cerradas $\{0\}$ y $\{4\}$); naranja: transitorios
+  (clase abierta $\{1,2,3\}$).}
+  \label{fig:grafo}
+\end{figure}
+
+\paragraph{Clases, clasificación y periodos.} Las clases son $\{0\}$, $\{1,2,3\}$ y
+$\{4\}$. La probabilidad de salir de $\{1,2,3\}$ es
+$P_{10}+P_{20}+P_{24}+P_{34}=(15+1+1+15)/70=16/35\approx0.4571>0$, de modo que la
+clase es abierta y sus estados son transitorios. Las otras dos son cerradas
+($P_{00}=P_{44}=1$), luego $0$ y $4$ son recurrentes positivos con $m_0=m_4=1$. Como
+$P_{ii}>0$ para todo $i$, todos los periodos valen $1$.
+
+\paragraph{Forma canónica.} Con los transitorios ordenados $(1,2,3)$:
+\[
+Q=\frac1{70}\begin{pmatrix}40&15&0\\16&36&16\\0&15&40\end{pmatrix},\quad
+R=\frac1{70}\begin{pmatrix}15&0\\1&1\\0&15\end{pmatrix},\quad
+I-Q=\begin{pmatrix}\tfrac37&-\tfrac3{14}&0\\[2pt]-\tfrac8{35}&\tfrac{17}{35}&-\tfrac8{35}\\[2pt]0&-\tfrac3{14}&\tfrac37\end{pmatrix}.
+\]
+
+\begin{problema}
+Si la población empieza con $i$ genes $A$, ¿cuántas generaciones se esperan hasta
+que uno de los dos tipos desaparezca?
+\end{problema}
+\begin{solucion}
+$t$ resuelve $(I-Q)t=\mathbf1$. Por la simetría (Proposición~\ref{prop:soporte}),
+$t_1=t_3=a$ y $t_2=b$, y las dos primeras ecuaciones son
+\[
+\tfrac37a-\tfrac3{14}b=1,\qquad-\tfrac{16}{35}a+\tfrac{17}{35}b=1 .
+\]
+De la primera, $b=2a-\tfrac{14}3$; al sustituir en la segunda (multiplicada por $35$)
+resulta $-16a+34a-\tfrac{238}3=35$, es decir $18a=\tfrac{343}3$. Así
+\[
+t_1=t_3=\frac{343}{54}\approx6.352,\qquad t_2=\frac{217}{27}\approx8.037 .
+\]
+La matriz fundamental completa es
+\[
+F=(I-Q)^{-1}=\begin{pmatrix}\tfrac{91}{27}&\tfrac{35}{18}&\tfrac{28}{27}\\[2pt]
+\tfrac{56}{27}&\tfrac{35}{9}&\tfrac{56}{27}\\[2pt]
+\tfrac{28}{27}&\tfrac{35}{18}&\tfrac{91}{27}\end{pmatrix}
+\approx\begin{pmatrix}3.3704&1.9444&1.0370\\2.0741&3.8889&2.0741\\1.0370&1.9444&3.3704\end{pmatrix},
+\]
+y sumando sus filas se recupera $t$; por ejemplo
+$t_1=\tfrac{91}{27}+\tfrac{35}{18}+\tfrac{28}{27}=\tfrac{343}{54}$. Partiendo de $2$
+genes $A$, la cadena pasa en promedio $3.89$ generaciones en el estado $2$ antes de
+ser absorbida. Las desviaciones típicas de $\tau$, calculadas con
+$(2F-I)t-t_{\mathrm{sq}}$, son $\approx6.37$ para $i=1,3$ y $\approx6.53$ para $i=2$:
+el tiempo de absorción es muy variable.
+\end{solucion}
+
+\begin{problema}
+¿Con qué probabilidad se fija el tipo $A$ partiendo de $i$ genes $A$?
+\end{problema}
+\begin{solucion}
+Por ejemplo,
+$B_{1,4}=F_{12}R_{2,4}+F_{13}R_{3,4}=\tfrac{35}{18}\cdot\tfrac1{70}+\tfrac{28}{27}\cdot\tfrac{15}{70}
+=\tfrac1{36}+\tfrac29=\tfrac14$. En conjunto,
+\[
+B=FR=\begin{pmatrix}\tfrac34&\tfrac14\\[2pt]\tfrac12&\tfrac12\\[2pt]\tfrac14&\tfrac34\end{pmatrix}
+\qquad(\text{columnas: absorción en }0\text{ y en }4),
+\]
+exactamente $i/N$ como predice la Proposición~\ref{prop:fij}.
+\end{solucion}
+
+\begin{problema}
+Partiendo de un solo gen $A$, y sabiendo que $A$ termina fijándose, ¿cuántas
+generaciones se esperan hasta la fijación?
+\end{problema}
+\begin{solucion}
+Por \eqref{eq:tcond} con $h_j=j/4$ y $h_1=\tfrac14$:
+\[
+t_1^{(4)}=\sum_jF_{1j}\,j=\tfrac{91}{27}+2\cdot\tfrac{35}{18}+3\cdot\tfrac{28}{27}
+=\tfrac{280}{27}\approx10.37 .
+\]
+Análogamente $t_3^{(4)}=\tfrac{406}{81}\approx5.01$, que por simetría es el tiempo
+medio hasta la extinción de $A$ partiendo de $i=1$. Como comprobación,
+$\tfrac14\cdot10.37+\tfrac34\cdot5.01=6.35=t_1$. Una variante rara casi siempre se
+pierde pronto, pero cuando se fija tarda bastante más.
+\end{solucion}
+
+\begin{problema}
+¿Cuáles son las probabilidades de recurrencia y de alcanzabilidad entre estados
+transitorios?
+\end{problema}
+\begin{solucion}
+Por \eqref{eq:f},
+$f_{11}=f_{33}=1-\tfrac{27}{91}=\tfrac{64}{91}\approx0.703$ y
+$f_{22}=1-\tfrac9{35}=\tfrac{26}{35}\approx0.743$, todos menores que $1$, de modo
+que $m_1=m_2=m_3=\infty$. Además
+$f_{12}=f_{32}=\tfrac{35/18}{35/9}=\tfrac12$,
+$f_{13}=f_{31}=\tfrac{28/27}{91/27}=\tfrac4{13}\approx0.308$ y
+$f_{21}=f_{23}=\tfrac8{13}$. Como son menores que $1$, los tiempos medios de
+transición entre estados transitorios son infinitos.
+\end{solucion}
+
+\begin{problema}
+Si $X_0=2$, ¿cuál es la distribución de $X_n$ y a qué converge? ¿Cuál es la
+probabilidad de que $A$ se haya extinguido en la generación $2$, y la de que la
+cadena ya esté absorbida en ese momento?
+\end{problema}
+\begin{solucion}
+$\mu_0=(0,0,1,0,0)$ y $\mu_1$ es la fila $2$ de $P$:
+$\mu_1=(\tfrac1{70},\tfrac8{35},\tfrac{18}{35},\tfrac8{35},\tfrac1{70})$. Entonces
+\[
+\mu_2(0)=\tfrac1{70}\cdot1+\tfrac8{35}\cdot\tfrac3{14}+\tfrac{18}{35}\cdot\tfrac1{70}
+=\tfrac{35+120+18}{2450}=\tfrac{173}{2450}\approx0.0706,
+\]
+y completando,
+$\mu_2=(\tfrac{173}{2450},\tfrac{304}{1225},\tfrac{444}{1225},\tfrac{304}{1225},\tfrac{173}{2450})$.
+La probabilidad de estar absorbido en la generación $2$ es
+$\mu_2(0)+\mu_2(4)=\tfrac{173}{1225}\approx0.141$. Para $n$ mayor se usa $\mu_0P^n$
+(Tabla~\ref{tab:mun}).
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}c|ccccc@{}}
+\toprule
+$n$ & $\Prob(X_n=0)$ & $\Prob(X_n=1)$ & $\Prob(X_n=2)$ & $\Prob(X_n=3)$ & $\Prob(X_n=4)$\\
+\midrule
+1  & 0.0143 & 0.2286 & 0.5143 & 0.2286 & 0.0143\\
+2  & 0.0706 & 0.2482 & 0.3624 & 0.2482 & 0.0706\\
+5  & 0.2267 & 0.1680 & 0.2106 & 0.1680 & 0.2267\\
+10 & 0.3735 & 0.0778 & 0.0973 & 0.0778 & 0.3735\\
+50 & 0.4997 & 0.0002 & 0.0002 & 0.0002 & 0.4997\\
+\midrule
+$\infty$ & 0.5 & 0 & 0 & 0 & 0.5\\
+\bottomrule
+\end{tabular}
+\caption{Distribución de $X_n$ para $N=4$ y $X_0=2$.}
+\label{tab:mun}
+\end{table}
+
+La masa se traslada hacia los extremos y converge a $(\tfrac12,0,0,0,\tfrac12)$, la
+fila $2$ del límite de $P^n$ (Proposición~\ref{prop:lim}). La velocidad la dan los
+valores propios $1,1,\tfrac67,\tfrac47,\tfrac8{35}$ (Proposición~\ref{prop:eig}).
+\end{solucion}
+
+\begin{problema}
+Acotar la probabilidad de que, partiendo de $X_0=2$, la cadena siga sin absorberse
+después de $20$ generaciones.
+\end{problema}
+\begin{solucion}
+Por la Proposición~\ref{prop:het} con $h(2)=4$ y $\lambda=\tfrac67$:
+$\Prob(\tau>20)\le(\tfrac67)^{20}\cdot\tfrac43\approx0.061$. El valor exacto, calculado
+con $\mu_0P^{20}$, es $0.0542$, que cumple la cota.
+\end{solucion}
+
+\subsection{Dependencia del tamaño de la población}
+
+La Tabla~\ref{tab:N} muestra cómo cambian con $N$ el tiempo medio de absorción
+partiendo de un solo gen $A$ ($t_1$) y de la mitad de la población ($t_{N/2}$). El
+segundo crece aproximadamente en proporción a $N$, y el cociente $t_{N/2}/N$ se
+acerca a $4\ln2\approx2.773$ (Figura~\ref{fig:tN}). Partiendo de un solo mutante el
+crecimiento es mucho más lento, porque la mayoría de las veces el mutante se pierde
+en pocas generaciones.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}rcccc@{}}
+\toprule
+$N$ & $t_1$ & $t_{N/2}$ & $t_{N/2}/N$ & $\lambda_2$\\
+\midrule
+2   & 3.00  & 3.00   & 1.50 & 0.6667\\
+4   & 6.35  & 8.04   & 2.01 & 0.8571\\
+10  & 10.49 & 23.84  & 2.38 & 0.9474\\
+20  & 13.46 & 50.89  & 2.54 & 0.9744\\
+50  & 17.27 & 133.17 & 2.66 & 0.9899\\
+100 & 20.10 & 271.11 & 2.71 & 0.9950\\
+200 & 22.91 & 547.68 & 2.74 & 0.9975\\
+\bottomrule
+\end{tabular}
+\caption{Tiempos medios de absorción para distintos tamaños de población.}
+\label{tab:N}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.62\textwidth]{figuras/t_sobre_N.png}
+  \caption{Tiempo medio de absorción desde $N/2$, dividido entre $N$; se acerca a
+  $4\ln2\approx2.773$.}
+  \label{fig:tN}
+\end{figure}
+
+% ---------------------------------------------------------------------------
+\section{Algoritmo}
+
+La implementación está en Python (NumPy para el álgebra lineal y Matplotlib para el
+grafo), en el archivo \texttt{algoritmo.py}, y se organiza en una función por
+requisito del enunciado. Recibe $N$ (\texttt{python algoritmo.py N}), imprime cada
+resultado junto con el procedimiento que lo produce y dibuja el grafo de transición
+(Figura~\ref{fig:grafo}). Un segundo programa, \texttt{generar\_html.py}, presenta los
+mismos resultados en una página web con pestañas y fórmulas, e incluye el simulador
+de la Sección~\ref{sec:sim}.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}p{4.2cm}p{3.7cm}p{6.7cm}@{}}
+\toprule
+Requisito & Función & Método\\
+\midrule
+1. Matriz de transición & \texttt{matriz\_transicion} & Fórmula \eqref{eq:P} con \texttt{math.comb} (enteros exactos).\\
+2. Clases de comunicación & \texttt{clases\_comunicacion} & Cierre transitivo de Warshall y relación $i\leftrightarrow j$.\\
+3. Clasificación & \texttt{clasificar\_estados} & Clase cerrada: recurrente positivo; abierta: transitorio.\\
+4. Periodos & \texttt{periodos} & Búsqueda en anchura por niveles; $d$ es el mcd de $\ell(u)+1-\ell(v)$ sobre las aristas de la clase.\\
+5. Absorción & \texttt{absorcion} & $Q$, $R$, $F=(I-Q)^{-1}$, $t=F\mathbf1$, $B=FR$.\\
+5. Límite de $P^n$ y estacionarias & \texttt{matriz\_limite} & Filas construidas a partir de $B$.\\
+5. Distribución de $X_n$ & \texttt{distribucion\_Xn} & $\mu_0P^n$ con \texttt{matrix\_power}.\\
+5. Recurrencia & a partir de $F$ & $f_{ii}=1-1/F_{ii}$, $f_{ij}=F_{ij}/F_{jj}$; $m_i=1$ en absorbentes.\\
+\bottomrule
+\end{tabular}
+\caption{Requisitos del algoritmo y funciones que los implementan.}
+\label{tab:req}
+\end{table}
+
+\paragraph{Matriz de transición.}
+\begin{lstlisting}
+def matriz_transicion(N):
+    """1. P_ij = C(2i,j) C(2N-2i,N-j) / C(2N,N), i,j = 0..N."""
+    P = np.zeros((N + 1, N + 1))
+    for i in range(N + 1):
+        for j in range(N + 1):
+            P[i, j] = comb(2 * i, j) * comb(2 * N - 2 * i, N - j) / comb(2 * N, N)
+    return P
+\end{lstlisting}
+
+\paragraph{Clases de comunicación.} $R$ comienza como la matriz de accesibilidad en
+un paso (incluyendo $i\to i$) y el algoritmo de Warshall la cierra transitivamente;
+dos estados se comunican si $R_{ij}$ y $R_{ji}$ son verdaderos.
+\begin{lstlisting}
+def clases_comunicacion(P):
+    n = len(P)
+    R = (P > TOL) | np.eye(n, dtype=bool)
+    for k in range(n):
+        R = R | (R[:, [k]] & R[[k], :])
+    comm = R & R.T
+    clases, vistos = [], set()
+    for i in range(n):
+        if i not in vistos:
+            c = [j for j in range(n) if comm[i, j]]
+            clases.append(c)
+            vistos.update(c)
+    return clases
+\end{lstlisting}
+
+\paragraph{Clasificación.} Para cada clase se suma la probabilidad de salir de ella;
+si es cero, la clase es cerrada.
+\begin{lstlisting}
+def clasificar_estados(P):
+    tipo = {}
+    for s in salidas_clase(P):
+        cerrada = s["suma"] < TOL
+        for i in s["clase"]:
+            tipo[i] = "recurrente positivo" if cerrada else "transitorio"
+    return tipo
+\end{lstlisting}
+
+\paragraph{Periodos.} Se recorre la clase por niveles desde uno de sus estados; cada
+arista $u\to v$ hacia un estado ya visitado cierra un ciclo, y el periodo es el mcd
+de las diferencias $\ell(u)+1-\ell(v)$.
+\begin{lstlisting}
+def periodo_clase_detalle(P, c):
+    cs = set(c)
+    s = c[0]
+    nivel, cola, g, aristas = {s: 0}, [s], 0, []
+    while cola:
+        u = cola.pop(0)
+        for v in np.nonzero(P[u] > TOL)[0]:
+            v = int(v)
+            if v in cs:
+                if v not in nivel:
+                    nivel[v] = nivel[u] + 1
+                    cola.append(v)
+                else:
+                    dif = nivel[u] + 1 - nivel[v]
+                    g = gcd(g, dif)
+                    aristas.append((u, v, dif, g))
+    return g, nivel, aristas
+\end{lstlisting}
+
+\paragraph{Absorción, límite y distribución de $X_n$.}
+\begin{lstlisting}
+def absorcion(P):
+    n = len(P)
+    ab = [i for i in range(n) if abs(P[i, i] - 1) < 1e-12]
+    tr = [i for i in range(n) if i not in ab]
+    Q, R = P[np.ix_(tr, tr)], P[np.ix_(tr, ab)]
+    F = np.linalg.inv(np.eye(len(tr)) - Q)
+    return tr, ab, F, F.sum(axis=1), F @ R
+
+def matriz_limite(P):
+    tr, ab, F, t, B = absorcion(P)
+    L = np.zeros_like(P)
+    for a in ab:
+        L[a, a] = 1
+    for k, i in enumerate(tr):
+        for m, a in enumerate(ab):
+            L[i, a] = B[k, m]
+    return L
+
+def distribucion_Xn(P, mu0, n):
+    return mu0 @ np.linalg.matrix_power(P, n)
+\end{lstlisting}
+
+\paragraph{Decisiones de diseño.}
+\begin{itemize}
+  \item \emph{Clasificación sin recurrencia nula.} Como la cadena es finita, la
+        clasificación por clase cerrada o abierta es exacta (Sección~2). Los tiempos
+        medios de recurrencia se obtienen de la definición: $1$ para los absorbentes
+        e infinito para los transitorios.
+  \item \emph{Periodo por búsqueda en anchura.} Evita calcular potencias de $P$: basta
+        un recorrido de la clase acumulando el mcd de las longitudes de los ciclos.
+  \item \emph{Verificación interna.} El programa muestra la suma de cada fila de $P$ y
+        comprueba numéricamente que $(I-Q)F=I$ y que $B_{i,N}=i/N$.
+  \item \emph{Salida visual.} Además de la consola, la página web muestra cada
+        resultado con el cálculo que lo produce.
+\end{itemize}
+El costo es $O(N^3)$, por la inversión de $I-Q$ y el cierre transitivo, suficiente
+para $N$ de varios cientos (los valores de la Tabla~\ref{tab:N} hasta $N=200$ se
+obtuvieron así).
+
+\subsection{Resultados del programa para \texorpdfstring{$N=4$}{N=4}}
+
+Las Figuras~\ref{fig:tabP}--\ref{fig:tabdist} son capturas de la página de resultados
+para $N=4$; cada una muestra un requisito y, debajo, el cálculo paso a paso. Los
+valores coinciden con el desarrollo a mano de la Sección~4.2.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.78\textwidth]{figuras/tab_P.png}
+  \caption{Matriz de transición $P$ (requisito 1), con el desarrollo de una fila
+  mediante la fórmula hipergeométrica.}
+  \label{fig:tabP}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.78\textwidth]{figuras/tab_clases.png}
+  \caption{Clases de comunicación (requisito 2): $\{0\}$ cerrada, $\{1,2,3\}$ abierta y
+  $\{4\}$ cerrada, con el grafo de transición.}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.78\textwidth]{figuras/tab_tipo.png}
+  \caption{Clasificación de estados (requisito 3): $0$ y $4$ recurrentes positivos con
+  tiempo medio de recurrencia $1$; $1$, $2$ y $3$ transitorios. La salida de
+  $\{1,2,3\}$ suma $0.4571$.}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.78\textwidth]{figuras/tab_per.png}
+  \caption{Periodos (requisito 4): el recorrido por niveles da $d=1$ en las tres
+  clases; todos los estados son aperiódicos.}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.78\textwidth]{figuras/tab_F.png}
+  \caption{Matriz fundamental $F=(I-Q)^{-1}$ (requisito 5), con $Q$, $I-Q$ y la
+  comprobación $(I-Q)F=I$.}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.78\textwidth]{figuras/tab_t.png}
+  \caption{Tiempos medios de absorción $t=F\mathbf1$: $6.3519$ desde los estados $1$ y
+  $3$, y $8.037$ desde el estado $2$.}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.78\textwidth]{figuras/tab_B.png}
+  \caption{Probabilidades de absorción $B=FR$, con la comprobación $B_{i,N}=i/N$.}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.78\textwidth]{figuras/tab_L.png}
+  \caption{Matriz límite $\lim P^n$: las filas de los transitorios reparten la masa
+  entre $0$ y $4$ según $B$.}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.78\textwidth]{figuras/tab_dist.png}
+  \caption{Distribución de $X_n$ con $X_0=2$ para $n=1,2,5,10,50$, con el cálculo de
+  $\mu_2$ y la comprobación de que cada $\mu_n$ suma $1$.}
+  \label{fig:tabdist}
+\end{figure}
+
+% ---------------------------------------------------------------------------
+\section{Simulación}\label{sec:sim}
+
+\subsection{Simulador interactivo de generaciones}
+
+La página de resultados incluye un simulador visual que reproduce paso a paso el
+mecanismo de la cadena. Se fija el tamaño $N$ de la población y el número inicial
+$i$ de genes $A$, y la simulación puede iniciarse, pausarse, avanzar una generación a
+la vez, cambiar de velocidad o reiniciarse. Cada generación se anima en tres fases,
+que corresponden exactamente a la definición del modelo:
+\begin{enumerate}
+  \item \textbf{Replicación:} cada gen se copia, de modo que hay $2i$ genes $A$ y
+        $2N-2i$ genes $a$.
+  \item \textbf{Selección:} de las $2N$ copias se eligen al azar $N$; las demás
+        desaparecen.
+  \item \textbf{Nueva generación:} quedan $j$ genes $A$, y se muestra la probabilidad
+        $P_{ij}$ de esa transición.
+\end{enumerate}
+Cada gen es un círculo (rojo para $A$, verde para $a$). Junto a la caja se muestran la
+fórmula de $P_{ij}$, un histograma con la distribución de la siguiente generación y
+una tabla con cada $P_{ij}$ como fracción exacta. Un historial registra cada
+transición, y un diagrama muestra cómo se formó cada generación. La simulación
+termina cuando $i=0$ o $i=N$, e informa si el gen $A$ se extinguió o se fijó y en qué
+generación.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\textwidth]{figuras/sim_inicio.png}
+  \caption{Simulador con $N=10$ e $i=5$ en la generación $0$: genes $A$ (rojos) y $a$
+  (verdes), y distribución de la próxima generación desde $i=5$.}
+  \label{fig:siminicio}
+\end{figure}
+
+En la Figura~\ref{fig:siminicio} el denominador común es
+$\binom{20}{10}=184\,756$ y los numeradores son $\binom{10}{j}^2$, de modo que
+\[
+P_{5,5}=\frac{252^2}{184\,756}=\frac{63\,504}{184\,756}\approx0.3437,\quad
+P_{5,4}=P_{5,6}=\frac{210^2}{184\,756}\approx0.2387,\quad
+P_{5,0}=P_{5,10}=\frac1{184\,756}\approx5.4\times10^{-6}.
+\]
+La forma del histograma ilustra las propiedades de la Sección~3: está centrado en
+$j=5$ (martingala), su varianza es $i(N-i)/(2N-1)=25/19\approx1.32$, y la
+probabilidad de absorberse de golpe es casi nula. Para esta configuración el
+tiempo medio de absorción es de $23.84$ generaciones, con probabilidad $\tfrac12$ de
+fijación y $\tfrac12$ de extinción.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.9\textwidth]{figuras/sim_final.png}
+  \caption{Final de una corrida con $N=10$ e $i=5$: en la generación $7$ los $10$
+  genes son de tipo $a$, es decir, el gen $A$ se extinguió (estado absorbente $0$).}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\textwidth]{figuras/sim_arbol.png}
+  \caption{Diagrama de la última generación de esa corrida: gen padre, duplicación y
+  dos selecciones posibles del mismo acervo, con sus probabilidades.}
+\end{figure}
+
+\subsection{Validación mediante simulación Monte Carlo}
+
+Para validar la teoría de forma masiva, la cadena se simuló directamente desde su
+definición: en cada generación, $X_{n+1}$ se muestrea de una hipergeométrica ($2i$
+copias $A$ de $2N$, $N$ extracciones) con NumPy (semilla $2026$), hasta la absorción.
+Cada escenario usa $100\,000$ corridas independientes (Tabla~\ref{tab:mc}).
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}cccccc@{}}
+\toprule
+$N$ & $X_0$ & $\E[\tau]$ simulado (IC 95\,\%) & $\E[\tau]$ teórico & fijación simulada & $i/N$\\
+\midrule
+4  & 2  & $8.035\pm0.040$  & 8.037  & 0.4982 & 0.50\\
+4  & 1  & $6.352\pm0.040$  & 6.352  & 0.2510 & 0.25\\
+10 & 5  & $23.805\pm0.115$ & 23.835 & 0.5001 & 0.50\\
+10 & 2  & $16.832\pm0.111$ & 16.748 & 0.1992 & 0.20\\
+20 & 10 & $50.695\pm0.240$ & 50.893 & 0.4970 & 0.50\\
+\bottomrule
+\end{tabular}
+\caption{Tiempos medios de absorción y probabilidades de fijación: teoría frente a
+$100\,000$ simulaciones por escenario.}
+\label{tab:mc}
+\end{table}
+
+Todos los valores simulados concuerdan con la teoría dentro del margen de error. La
+Figura~\ref{fig:mctau} compara la distribución del tiempo de absorción con la exacta y
+muestra que su cola decae como $(6/7)^n$, como predice la
+Proposición~\ref{prop:het}.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{figuras/mc_tau.png}
+  \caption{Izquierda: histograma de $\tau$ simulado frente a $\Prob(\tau=n)$ exacta
+  ($N=4$, $X_0=2$). Derecha: $\Prob(\tau>n)$ en escala logarítmica, paralela a
+  $(6/7)^n$.}
+  \label{fig:mctau}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\textwidth]{figuras/mc_trayectorias.png}
+  \caption{Veinticinco trayectorias para $N=20$ desde $X_0=10$: todas son absorbidas,
+  unas en $0$ y otras en $N$, tras tiempos muy distintos.}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{figuras/mc_distribucion.png}
+  \caption{Distribución de $X_n$ para $N=4$, $X_0=2$: teórica ($\mu_0P^n$) y simulada.
+  La masa se desplaza de la mitad hacia los extremos.}
+\end{figure}
+
+\subsection{Verificación del simulador interactivo}
+
+Para comprobar que el simulador de la página reproduce la cadena, su propia rutina de
+generación se ejecutó $2000$ veces desde cada estado inicial hasta la absorción
+($N=4$, $6$ y $10$; $17$ estados en total). En $14$ de los $17$ casos el tiempo medio
+teórico cayó dentro del intervalo de confianza del $95\,\%$, y los tres restantes
+quedaron muy cerca del borde. Como prueba más directa, se simularon $40\,000$
+generaciones sueltas desde un mismo estado y se comparó la frecuencia de cada estado
+de llegada con la fila de $P$ mediante una prueba $\chi^2$ de bondad de ajuste
+(Tabla~\ref{tab:chi}). En ningún caso se rechaza que las transiciones simuladas sigan
+\eqref{eq:P}; como cada paso sigue la matriz $P$, también lo hacen los tiempos de
+absorción.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}cccc@{}}
+\toprule
+Caso & $\chi^2$ & grados de libertad & valor crítico (5\,\%)\\
+\midrule
+$N=4$, $i=3$  & 2.23 & 2 & 5.99\\
+$N=6$, $i=1$  & 2.41 & 2 & 5.99\\
+$N=6$, $i=2$  & 3.21 & 4 & 9.49\\
+$N=10$, $i=5$ & 9.09 & 8 & 15.51\\
+\bottomrule
+\end{tabular}
+\caption{Prueba $\chi^2$ de las transiciones del simulador frente a la matriz $P$.}
+\label{tab:chi}
+\end{table}
+
+% ---------------------------------------------------------------------------
+\section{Conclusiones}
+
+El modelo de deriva con muestreo hipergeométrico es una cadena absorbente con tres
+clases: dos estados recurrentes positivos, $0$ y $N$, y una clase transitoria
+aperiódica $\{1,\dots,N-1\}$. La cadena no es irreducible, por lo que no tiene una
+única distribución estacionaria sino la familia $\alpha\delta_0+(1-\alpha)\delta_N$,
+y $P^n$ converge a una matriz que recuerda el estado inicial.
+
+Varios resultados cierran el problema sin necesidad de invertir matrices: la
+martingala $X_n$ da la probabilidad de fijación $i/N$; la función $x(N-x)$ da la tasa
+de pérdida de diversidad $(2N-2)/(2N-1)$, prueba que la absorción es segura y acota
+la cola del tiempo de absorción; y los valores propios
+$\lambda_k=2^k\binom Nk/\binom{2N}k$ describen por completo la velocidad de
+convergencia. La matriz fundamental $F$ entrega los tiempos de absorción, las visitas
+esperadas y las probabilidades de recurrencia y alcanzabilidad, que el programa
+calcula para cualquier $N$ y que coinciden con el cálculo exacto para $N=4$, con el
+simulador interactivo y con $100\,000$ simulaciones por escenario.
+
+La lección biológica es que, sin selección alguna, una variante con frecuencia $i/N$
+desaparece con probabilidad $1-i/N$, y el tiempo hasta que la población pierde su
+diversidad es proporcional a su tamaño (cerca de $4\ln2\cdot N$ generaciones desde la
+frecuencia $\tfrac12$). El azar del muestreo basta para eliminar la variabilidad
+genética, y lo hace más despacio cuanto mayor es la población. Como limitaciones, el
+modelo ignora la selección, la mutación y la migración; incorporarlas rompe la
+absorción y da lugar a cadenas con distribución estacionaria única, un siguiente
+paso natural para este estudio.
+
+% ---------------------------------------------------------------------------
+\begin{thebibliography}{99}
+\raggedright
+\setlength{\itemsep}{4pt}
+
+% VERIFICAR con el ejemplar del curso: nombres de los autores, año y editorial.
+\bibitem{barbosa} Barbosa, R., y Llinás, H. (2013). \emph{Procesos estocásticos con
+aplicaciones}. Ediciones Uninorte.
+
+\bibitem{durrett} Durrett, R. (2008). \emph{Probability models for DNA sequence
+evolution} (2.\textsuperscript{a} ed.). Springer.
+
+\bibitem{ewens} Ewens, W. J. (2004). \emph{Mathematical population genetics I:
+Theoretical introduction} (2.\textsuperscript{a} ed.). Springer.
+
+\bibitem{fisher} Fisher, R. A. (1930). \emph{The genetical theory of natural
+selection}. Clarendon Press.
+
+\bibitem{karlin} Karlin, S., y Taylor, H. M. (1975). \emph{A first course in
+stochastic processes} (2.\textsuperscript{a} ed.). Academic Press.
+
+\bibitem{kemeny} Kemeny, J. G., y Snell, J. L. (1960). \emph{Finite Markov chains}.
+Van Nostrand.
+
+\bibitem{norris} Norris, J. R. (1997). \emph{Markov chains}. Cambridge University
+Press.
+
+\bibitem{rincon} Rincón, L. (2012). \emph{Introducción a los procesos estocásticos}.
+Facultad de Ciencias, Universidad Nacional Autónoma de México.
+
+\bibitem{williams} Williams, D. (1991). \emph{Probability with martingales}. Cambridge
+University Press.
+
+\bibitem{wright} Wright, S. (1931). Evolution in Mendelian populations.
+\emph{Genetics, 16}(2), 97--159.
+
+\end{thebibliography}
+
+\noindent\emph{Código fuente:} \texttt{algoritmo.py} (cálculos) y
+\texttt{generar\_html.py} (página interactiva y simulador).
+
+\end{document}
