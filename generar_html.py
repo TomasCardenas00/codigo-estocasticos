@@ -1,11 +1,14 @@
 import argparse
+import json
 import re
+from math import comb
 from pathlib import Path
 
 import algoritmo  
 
 CARPETA = Path(__file__).resolve().parent
 KATEX = CARPETA / "vendor" / "katex.min.js"
+N_MAX_SIM = 40
 
 COMPUTE = r'''
 import json as _json
@@ -14,9 +17,11 @@ def compute(N):
     P = matriz_transicion(N)
     tr, ab, F, t, B = absorcion(P)
     x0 = max(1, N // 2)
-    mu0 = np.zeros(N + 1)
-    mu0[x0] = 1
     n1 = N + 1
+    def dist_desde(k):
+        mu0 = np.zeros(n1)
+        mu0[k] = 1
+        return [[n, distribucion_Xn(P, mu0, n).tolist()] for n in (1, 2, 5, 10, 50)]
     clases = clases_comunicacion(P)
 
     salidas = salidas_clase(P)
@@ -46,7 +51,7 @@ def compute(N):
         "checkB": bool(np.allclose(B[:, -1], np.array(tr) / N)),
         "L": matriz_limite(P).tolist(),
         "x0": x0,
-        "dist": [[n, distribucion_Xn(P, mu0, n).tolist()] for n in (1, 2, 5, 10, 50)],
+        "dist": {str(k): dist_desde(k) for k in range(n1)},
     })
 '''
 
@@ -189,7 +194,7 @@ PAGE = r'''<!DOCTYPE html>
     <section class="panel">
       <h2>Simulación de generaciones</h2>
       <div class="sim-ctrl">
-        <label>N = <input id="sim-n" type="number" min="2" max="40" value="10"></label>
+        <label>N = <input id="sim-n" type="number" min="2" max="__NMAX__" value="10"></label>
         <label>i inicial = <input id="sim-i" type="number" min="0" max="10" value="5"></label>
         <label class="speed">Velocidad <input id="sim-speed" type="range" min="0.25" max="4" step="0.25" value="1"> <span id="sim-speed-val">×1</span></label>
         <button id="sim-play" class="btn">Iniciar</button>
@@ -220,6 +225,7 @@ PAGE = r'''<!DOCTYPE html>
 </main>
 
 <script type="application/json" id="data-inicial">__DATA__</script>
+<script type="application/json" id="data-sim">__SIM__</script>
 <script type="text/plain" id="py-src">__PYSRC__</script>
 <script type="text/plain" id="py-compute">__COMPUTE__</script>
 <script>__KATEX__</script>
@@ -334,6 +340,8 @@ function graph(d) {
 
 let rowSel = 1;
 function setRow(v) { rowSel = +v; show(current); }
+let x0Sel = null;
+function setX0(v) { x0Sel = +v; show(current); }
 
 const TABS = [
   ["P", "Matriz P", d => {
@@ -420,19 +428,23 @@ const TABS = [
         })))],
 
   ["dist", "Distribución Xₙ", d => {
-      const mu0 = states(d.N).map(i => i === d.x0 ? 1 : 0);
-      const mu1 = d.dist[0][1], mu2 = d.dist[1][1];
-      return head(M`Distribución de $X_n$ con $X_0 = ${d.x0}$`)
-        + matrix(d.dist.map(r => r[1]), d.dist.map(r => "n = " + r[0]), states(d.N), 1)
+      const x0 = x0Sel !== null && x0Sel <= d.N ? x0Sel : d.x0, dist = d.dist[x0];
+      const mu0 = states(d.N).map(i => i === x0 ? 1 : 0);
+      const mu1 = dist[0][1], mu2 = dist[1][1];
+      const opts = states(d.N).map(k => `<option value="${k}"${k === x0 ? " selected" : ""}>${k}</option>`).join("");
+      return head(M`Distribución de $X_n$ con $X_0 = ${x0}$`)
+        + `<p class="x0-sel">${M`Estado inicial $X_0$:`} <select onchange="setX0(this.value)">${opts}</select>`
+        + (d.ab.includes(x0) ? ` <span class="mute">(estado absorbente: la cadena se queda en ${x0})</span>` : "") + "</p>"
+        + matrix(dist.map(r => r[1]), dist.map(r => "n = " + r[0]), states(d.N), 1)
         + calc(
-            sub("1. Distribución inicial", lines([T`\mu_0 = e_{${d.x0}} = ${tvec(mu0)}`]))
-          + sub(M`2. $n = 1$: $\mu_1 = \mu_0\,P$ = fila ${d.x0} de $P$`, lines([T`\mu_1 = ${tvec(mu1)}`]))
+            sub("1. Distribución inicial", lines([T`\mu_0 = e_{${x0}} = ${tvec(mu0)}`]))
+          + sub(M`2. $n = 1$: $\mu_1 = \mu_0\,P$ = fila ${x0} de $P$`, lines([T`\mu_1 = ${tvec(mu1)}`]))
           + sub(M`3. $n = 2$: $\displaystyle \mu_2(j) = \sum_k \mu_1(k)\,P_{kj}$`, lines(states(d.N).map(j => {
               const terms = states(d.N).filter(k => mu1[k] > NZ && d.P[k][j] > NZ);
               return T`\mu_2(${j}) = ${terms.map(k => `${f4(mu1[k])} \\cdot ${f4(d.P[k][j])}`).join(" + ") || "0"} = \mathbf{${f4(mu2[j])}}`;
             })))
-          + sub(M`4. $n = 5, 10, 50$: fila ${d.x0} de $P^{n}$. Comprobación: $\sum_j \mu_n(j) = 1$`,
-              lines(d.dist.map(([n, v]) => T`n = ${n}:\quad \sum_j \mu_{${n}}(j) = ${v.map(f4).join(" + ")} = ${f4(sum(v))}`))));
+          + sub(M`4. $n = 5, 10, 50$: fila ${x0} de $P^{n}$. Comprobación: $\sum_j \mu_n(j) = 1$`,
+              lines(dist.map(([n, v]) => T`n = ${n}:\quad \sum_j \mu_{${n}}(j) = ${v.map(f4).join(" + ")} = ${f4(sum(v))}`))));
     }],
 
 ];
@@ -453,14 +465,9 @@ const SIM = {N: 10, i0: 5, i: 5, gen: 0, playing: false, paused: false, working:
              speed: 1, parts: [], hist: [], last: null, epoch: 0, ready: false};
 let cv, ctx, W = 0, H = 0;
 
-function binom(n, k) {
-  if (k < 0 || k > n) return 0n;
-  k = Math.min(k, n - k);
-  let r = 1n;
-  for (let t = 1; t <= k; t++) r = r * BigInt(n - k + t) / BigInt(t);
-  return r;
-}
-const pij = (N, i, j) => Number(binom(2 * i, j) * binom(2 * N - 2 * i, N - j)) / Number(binom(2 * N, N));
+const SD = JSON.parse($("data-sim").textContent);
+const binom = (n, k) => k < 0 || k > n ? 0n : BigInt(SD.C[n][k]);
+const pij = (N, i, j) => SD.P[N][i][j];
 const absorbed = () => SIM.i === 0 || SIM.i === SIM.N;
 const dur = ms => SIM.pending > 1 ? 0 : ms / SIM.speed;
 
@@ -670,7 +677,7 @@ function simReset() {
   SIM.epoch++;
   Object.assign(SIM, {playing: false, paused: false, working: false, pending: 0});
   tweens.clear();
-  const N = Math.max(2, Math.min(40, parseInt($("sim-n").value, 10) || 10));
+  const N = Math.max(2, Math.min(SD.nmax, parseInt($("sim-n").value, 10) || 10));
   $("sim-n").value = N; $("sim-i").max = N;
   let i0 = parseInt($("sim-i").value, 10);
   i0 = Number.isNaN(i0) ? Math.floor(N / 2) : Math.max(0, Math.min(N, i0));
@@ -820,6 +827,16 @@ init();
 
 
 
+def datos_simulacion():
+    """Matrices P de algoritmo.py y coeficientes C(2m, k) para la simulacion (N = 2..N_MAX_SIM)."""
+    return {
+        "nmax": N_MAX_SIM,
+        "P": {N: [[float(f"{p:.15g}") for p in fila] for fila in algoritmo.matriz_transicion(N)]
+              for N in range(2, N_MAX_SIM + 1)},
+        "C": {n: [str(comb(n, k)) for k in range(n + 1)] for n in range(0, 2 * N_MAX_SIM + 1, 2)},
+    }
+
+
 def generar(salida=None, N=4):
     script = Path(algoritmo.__file__).resolve()
     salida = Path(salida) if salida else CARPETA / "salida_algoritmo.html"
@@ -831,11 +848,14 @@ def generar(salida=None, N=4):
     ns = dict(vars(algoritmo))
     exec(COMPUTE, ns)
     datos = ns["compute"](N)
+    sim = json.dumps(datos_simulacion(), separators=(",", ":"))
 
     page = (PAGE.replace("__N__", str(N))
                 .replace("__KATEX__", KATEX.read_text(encoding="utf-8"))
                 .replace("__COMPUTE__", COMPUTE)
                 .replace("__DATA__", datos)
+                .replace("__SIM__", sim)
+                .replace("__NMAX__", str(N_MAX_SIM))
                 .replace("__PYSRC__", src_sin_main))
     salida.write_text(page, encoding="utf-8")
     return salida

@@ -299,11 +299,14 @@ def grafo_transicion(P, archivo="grafo_transicion.png", mostrar=True):
     return archivo
 
 
-def main(N, mostrar_grafo=True):
+def main(N, mostrar_grafo=True, x0=None):
     fmt = lambda A: np.array2string(np.asarray(A), precision=4, suppress_small=True, max_line_width=110)
     calc = lambda ls: print("  Calculo:\n" + "\n".join("    " + l for line in ls for l in line.split("\n")) + "\n")
     P = matriz_transicion(N)
-    x0 = max(1, N // 2)
+    if x0 is None:
+        x0 = max(1, N // 2)
+    if not 0 <= x0 <= N:
+        raise ValueError(f"X_0 debe estar entre 0 y {N}")
 
     print(f"Matriz de transicion P (N = {N}):\n{fmt(P)}\n")
     calc(calculo_P(P, None if N <= 6 else [1, x0]))
@@ -340,4 +343,5 @@ def main(N, mostrar_grafo=True):
 
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    main(int(args[0]) if args else 4, mostrar_grafo="--sin-ventana" not in sys.argv)
+    x0 = next((int(a.split("=", 1)[1]) for a in sys.argv[1:] if a.startswith("--x0=")), None)
+    main(int(args[0]) if args else 4, mostrar_grafo="--sin-ventana" not in sys.argv, x0=x0)
